@@ -1,0 +1,8 @@
+[submodule "library/boreale-link"]
+	path = library/boreale-link
+	url = https://github.com/boreale-labs/boreale-link.git
+	branch = main
+[submodule "library/boreale-kit"]
+	path = library/boreale-kit
+	url = https://github.com/boreale-labs/boreale-kit.git
+	branch = main

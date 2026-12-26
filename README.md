@@ -1,0 +1,93 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset=".github/readme/banner-light.webp">
+  <img src=".github/readme/banner-dark.webp" alt="boreale-probe: what a Switch console lets a homebrew do, tried and written down" width="760">
+</picture>
+
+</div>
+
+# boreale-probe
+
+A small homebrew that asks a console which of the system services the Boréale homebrews use it lets a program reach, and writes the answers to a log and a short report on the SD card. It opens on a list of trials, each with a box to tick, shows the results as they come in and ends on a summary. One source, two builds: the Switch and the Switch 2.
+
+It is a tool for testers and developers. Nothing installs it on its own, and [PlayGuard](https://github.com/boreale-labs/PlayGuard) and [Pulka](https://github.com/boreale-labs/Pulka) do not need it.
+
+[![status](https://img.shields.io/badge/release-coming_soon-lightgrey.svg)](https://github.com/boreale-labs/boreale-probe/releases)
+[![CI](https://github.com/boreale-labs/boreale-probe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/boreale-labs/boreale-probe/actions/workflows/ci.yml?query=branch%3Amain)
+[![license: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+
+[Using it](docs/guide.md) · [Releases](https://github.com/boreale-labs/boreale-probe/releases)
+
+## Requirements
+
+A Switch or a Switch 2 that already starts homebrew.
+
+> [!WARNING]
+> Four trials act on the console: two light the HOME button and block it for a few seconds, two take it off its Wi-Fi for a few minutes. They are never ticked by default, and the screen asks before it ticks one. Every other trial only reads.
+
+## Install
+
+There is no release yet. Until then, the `.nro` files of a run of [CI](https://github.com/boreale-labs/boreale-probe/actions/workflows/ci.yml) on `main` are the way to try it: copy `boreale-probe.nro` (Switch) or `boreale-probe-switch2.nro` (Switch 2) to `/switch/` on the SD card and start it from the album.
+
+## Features
+
+- Which services a session opens on (parental controls, play log, applications, network, clock), with a verdict.
+- The read commands of the parental controls and the play log, as result codes and bytes.
+- Which game is running, by every source a homebrew can ask.
+- On a Switch 2, what kaiHEN says about itself and its plugins.
+- A direct wireless link between two consoles, with its throughput.
+- A log written line by line, a short report, and the last report readable on the console.
+- A trial that froze or closed the program is left out at the next start.
+
+The log and the report hold no serial number, account name or PIN. [`docs/guide.md`](docs/guide.md) lists every trial and what to send back.
+
+## Known limits
+
+- The screen and the trials T17 to T23 have not been run on a console yet.
+- The answers are those of an NRO, not of a sysmodule or a kaiHEN plugin.
+
+## Build
+
+```sh
+git submodule update --init
+make test                     # host tests, no devkit needed
+make                          # out/boreale-probe.nro          (devkitPro)
+make PLATFORM=switch2         # out/boreale-probe-switch2.nro  (ounce-devkit)
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `source/` | The homebrew: trials, screen, report |
+| `tests/` | Host tests of the parts that need no console |
+| `library/boreale-link` | Submodule: parental control calls, `key=value` files |
+| `library/boreale-kit` | Submodule: console facts and the journal |
+
+## Contributing
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the build, the tests and the rules for pull requests; [`SECURITY.md`](SECURITY.md) says how to report a vulnerability privately. Releases are cut by release-please. Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
+
+## How it's made
+
+[![Human-led, AI-assisted](https://raw.githubusercontent.com/boreale-labs/boreale/main/branding/badge-ai.svg)](https://boreale.dev/how/?utm_source=github&utm_medium=readme)
+
+boreale-probe is built by [JigSawFr](https://github.com/JigSawFr), a full-stack
+engineer who has shipped production software for years, with AI coding
+assistants as part of the toolbox.
+
+- **I decide**: architecture, scope, what ships and what doesn't.
+- **AI helps write**: first drafts of code and tests, docs, and the translations.
+- **I review everything**: every change is read, tested (on a real console when it touches
+  the console) and signed before it reaches `main`.
+
+Nothing in the probe calls an AI service. More on [boreale.dev](https://boreale.dev/how/?utm_source=github&utm_medium=readme).
+
+## License and credits
+
+GPLv3 or later (see [LICENSE](LICENSE)). The screen's code is adapted from Civ-Autoloader (MIT) and the text is drawn by stb_truetype: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+The probe was part of [boreale-link](https://github.com/boreale-labs/boreale-link) until December 2026; its history came with it.
+
+This project is not affiliated with or endorsed by Nintendo.

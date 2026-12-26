@@ -135,7 +135,7 @@ typedef struct {
     const char *name, *use;
 } ServiceUse;
 
-// Checked against agent/boreale-link.json (service_access) and the study of
+// Checked against boreale-link's agent/boreale-link.json (service_access) and the study of
 // 2026-12-18 (plans/playguard/etude-switch2-2026-12-18.md, section 5): only what
 // they say is written here.
 static const ServiceUse SERVICE_USE[] = {
@@ -365,10 +365,10 @@ size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *v
         "Version  %s (%s build)\n"
         "Author   JigSawFr\n"
         "Licence  GPLv3-or-later\n"
-        "Source   github.com/boreale-labs/boreale-link (probe/)\n"
+        "Source   github.com/boreale-labs/boreale-probe\n"
         "\n"
         "What it does\n"
-        "It asks the console what PlayGuard, PlayShelf and the agent need\n"
+        "It asks the console what PlayGuard, Pulka and the agent need\n"
         "(services, firmware, kaiHEN, parental controls) and writes the answers\n"
         "to the SD card. It only reads, except the trials marked \"acts\",\n"
         "which stay unticked until you confirm them.\n"

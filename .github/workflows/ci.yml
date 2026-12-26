@@ -1,0 +1,123 @@
+name: ci
+
+# The host tests with the sanitizers, and the two .nro files built in devkitPro's
+# image (build.yml).
+#
+# Shape (workbench docs/ci.md): `changes` reads the diff and picks the jobs,
+# `ci-ok` is the one required check. A pull request runs one pilot per family
+# (gcc; the Switch build); the full matrix runs on pushes to main, nightly, on
+# demand, with the `ci-full` label and when .github/ or a Makefile changes.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [ opened, synchronize, reopened, labeled, unlabeled ]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs of a pull request only; never on main.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      cc: ${{ steps.plan.outputs.cc }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          filters: |
+            code:
+              - 'source/**'
+              - 'tests/**'
+              - 'library/**'
+              - '.gitmodules'
+              - 'Makefile'
+              - 'dist.sh'
+              - 'icon.jpg'
+            infra:
+              - '.github/**'
+              - '**/Makefile'
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci-full') }}
+          CODE: ${{ steps.filter.outputs.code }}
+          INFRA: ${{ steps.filter.outputs.infra }}
+        run: |
+          set -e
+          all=false
+          case "$EVENT" in schedule|workflow_dispatch) all=true ;; esac
+          [ "$INFRA" = true ] && all=true
+          full=false
+          case "$EVENT" in pull_request) [ "$FULL_LABEL" = true ] && full=true ;; *) full=true ;; esac
+          [ "$INFRA" = true ] && full=true
+          on() { if [ "$all" = true ] || [ "$1" = true ]; then echo true; else echo false; fi; }
+          {
+            echo "code=$(on "$CODE")"
+            if [ "$full" = true ]; then
+              echo 'cc=["gcc","clang"]'
+              echo 'platforms=["switch","switch2"]'
+            else
+              echo 'cc=["gcc"]'
+              echo 'platforms=["switch"]'
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+  host-tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        cc: ${{ fromJSON(needs.changes.outputs.cc) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: make test (${{ matrix.cc }})
+        run: make test CC=${{ matrix.cc }}
+
+  # The .nro files, built as a release builds them, each kept as an artifact
+  # named after its build.
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      platforms: ${{ needs.changes.outputs.platforms }}
+
+  # The one required check: fails if a job that ran failed or was cancelled;
+  # skipped jobs (nothing relevant in the diff) pass.
+  ci-ok:
+    if: always()
+    needs: [ changes, host-tests, build ]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) echo "a required job failed or was cancelled" >&2; exit 1 ;;
+          esac

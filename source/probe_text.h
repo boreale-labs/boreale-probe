@@ -85,7 +85,7 @@ typedef struct {
 } ProbeVerdict;
 
 // What each service is for in our programs, as far as the repositories say so:
-// "agent" when boreale-link's agent declares it (agent/boreale-link.json), then
+// "agent" when boreale-link's agent declares it (its agent/boreale-link.json), then
 // the use. NULL for a service the probe only watches.
 const char *probe_service_use(const char *name);
 

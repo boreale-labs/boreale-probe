@@ -1,0 +1,56 @@
+name: release-please
+
+# On every push to main, release-please keeps a "chore(main): release X.Y.Z"
+# pull request up to date (CHANGELOG.md) from the conventional commits.
+# Merging that PR creates the vX.Y.Z tag and the GitHub release, as a
+# pre-release; release.yml then attaches the .nro files to it and publishes it.
+#
+# By hand on another branch, or with "dry-run", it only writes in the run's
+# summary what it would do with that branch's configuration.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only say what it would do (always so on another branch than main)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read   # the dry run's; the rest is done with the release app's token
+
+jobs:
+  release-please:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # Shared by the repositories of the organisation: the release app's token,
+      # a second try after a failure, an error when the app is missing.
+      - uses: boreale-labs/.github/.github/actions/release-please@4d54434b6147c3b9073f744654766576316976db
+        id: release
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          target-branch: ${{ github.ref_name }}
+          dry-run: ${{ inputs.dry-run || github.ref != 'refs/heads/main' }}
+          # Until its files are attached: releases/latest stays on the previous
+          # release meanwhile, and on it should the build fail. release-please
+          # already makes a 0.x release so ("prerelease" in its config); this
+          # covers the others.
+          prerelease: "true"
+
+  assets:
+    needs: release-please
+    # Also when the step above failed: the release exists and needs its files.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    # A called workflow gets at most what its caller grants.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

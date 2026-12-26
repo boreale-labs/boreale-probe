@@ -5,23 +5,27 @@
 #   make                   out/boreale-probe.nro          for the Switch (libnx, devkitPro)
 #   make PLATFORM=switch2  out/boreale-probe-switch2.nro  for the Switch 2 (libounce, ounce-devkit)
 #
-# It links boreale-link's modules (../modules/playguard) and the kit's console
-# helpers (boreale-kit's source/core), like the agent: the kit sits beside this
-# library (KIT, or the commit agent/KIT_REF names when CI fetches it).
+#   make test              the host tests (tests/Makefile), without devkitPro
+#
+# It links boreale-link's modules and the kit's console helpers (boreale-kit's
+# source/core), both submodules of this repository under library/ (KIT and LINK
+# point elsewhere when needed).
 #
 # PROBE_VERSION: the version alone (the NACP's, which holds 15 characters).
 # PROBE_BUILD: the full build ("0.4.0-main+a1b2c3d"), on the screen, in the log
 # and in the report; the version when it is not given.
+ifneq ($(filter-out test clean,$(or $(MAKECMDGOALS),all)),)
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
+endif
 endif
 
 PLATFORM      ?= switch
 PROBE_VERSION ?= 0.0.0
 PROBE_BUILD   ?= $(PROBE_VERSION)
-KIT           ?= ../../boreale-kit/source
-LINK          := ..
-PG            := ../modules/playguard
+KIT           ?= library/boreale-kit/source
+LINK          ?= library/boreale-link
+PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
 CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c bl_kv.c \
@@ -58,8 +62,11 @@ CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(AR
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
 LIBS    := -lz -lnx -lm
 
-.PHONY: all clean
+.PHONY: all test clean
 all: $(NRO)
+
+test:
+	$(MAKE) -C tests
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@

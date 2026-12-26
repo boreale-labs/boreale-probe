@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 
+#include "probe_apps.h"
 #include "probe_font.h"
 #include "probe_gfx.h"
 #include "probe_journal.h"
@@ -17,7 +18,7 @@ extern "C" {
 #endif
 
 // The screen's tabs, gone round with L and R as in the apps.
-typedef enum { ProbeTab_Trials, ProbeTab_Journal, ProbeTab_Report, ProbeTab_About, ProbeTab_Count } ProbeTab;
+typedef enum { ProbeTab_Trials, ProbeTab_Apps, ProbeTab_Journal, ProbeTab_Report, ProbeTab_About, ProbeTab_Count } ProbeTab;
 
 // The rows of the journal's column.
 typedef enum { ProbeColumn_Run, ProbeColumn_Level, ProbeColumn_Module, ProbeColumn_NextError, ProbeColumn_LastLine, ProbeColumn_Count } ProbeColumn;
@@ -31,6 +32,9 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
 // Over the list: what the trial does, then the two keys.
 void probe_view_confirm(Canvas *canvas, Font *font, size_t index);
 void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeRun *run, bool finished);
+
+// What the apps could do, function by function; NULL facts: no run yet.
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts);
 
 // The journal of a run, from row `first`, the line `cursor` highlighted.
 void probe_view_journal(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeJournal *journal, const char *source, size_t first, size_t cursor, int column);   // column: the row held there, -1 for the lines

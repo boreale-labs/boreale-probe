@@ -193,7 +193,8 @@ ProbeRunStatus probe_run_worst(const ProbeRun *run);
 // printed under the title, one "key=value" per line; NULL for none.
 // `services`: T1's table (probe_services_table), printed under the trials; NULL
 // when T1 did not run.
-size_t probe_report(char *out, size_t cap, const char *flavor, const char *version, const char *context, const char *services, const ProbeRun *run, unsigned log_lines);
+// `apps`: what the apps could do (probe_apps_text), printed after them; NULL for none.
+size_t probe_report(char *out, size_t cap, const char *flavor, const char *version, const char *context, const char *services, const char *apps, const ProbeRun *run, unsigned log_lines);
 
 // ---- the reports kept on the SD card ----
 //

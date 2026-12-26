@@ -28,6 +28,7 @@
 
 #include "core/nacp.h"
 #include "core/pctl_ops.h"
+#include "probe_apps.h"
 #include "probe_gfx.h"
 #include "probe_ldn.h"
 #include "probe_menu.h"
@@ -67,6 +68,7 @@
 #define REPORT_STAMPED LOG_DIR "/probe-" PROBE_FLAVOR "-%s.report.txt"
 
 #define WATCH_SECONDS 45   // T13: how long the app is watched for focus and mode changes
+#define REPORT_MAX    12288
 #define EVENTS_SHOWN  24   // T3: the newest play-log entries listed
 #define GAMES_SHOWN   12   // T14: installed applications listed
 
@@ -84,6 +86,14 @@ static ProbeLog s_log;
 static u64      s_t0;
 static ProbeRun s_run;
 static ProbeConf s_conf;
+static ProbeFacts s_facts;      // what the trials of the last run measured
+static bool       s_have_run;   // a run ended since the program started
+
+// A reading a trial made, for what the apps could do (probe_apps.h).
+static void fact(ProbeFactId id, bool ok, u32 rc, const char *note)
+{
+    s_facts.reads[id] = (ProbeRead){ok ? ProbeRead_Ok : ProbeRead_Failed, rc, note};
+}
 
 // The screen and the pad: s_screen is true while the text console is up.
 static bool     s_screen;
@@ -124,7 +134,7 @@ typedef struct {
     u32         width, height;
 } Display;
 
-typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line } Scene;
+typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line } Scene;
 
 static Display s_display;
 static Font    s_font;
@@ -220,6 +230,9 @@ static void present(bool finished)
     switch (s_view.scene) {
     case Scene_Text:
         s_view.lines = probe_view_text(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.tab, s_view.text, s_view.first);
+        break;
+    case Scene_Apps:
+        probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL);
         break;
     case Scene_Journal:
     case Scene_Picker:
@@ -615,6 +628,8 @@ static void t2_pctl_reads(void)
               RC(st.session_rc), st.safety_level_ok, (unsigned)st.safety_level, st.pin_length_ok, (unsigned)st.pin_length,
               st.restriction_enabled_ok, st.restriction_enabled, st.temp_unlocked_ok, st.temp_unlocked,
               st.pairing_active_ok, st.pairing_active);
+    const bool answered = R_SUCCEEDED(st.session_rc) && (st.safety_level_ok || st.restriction_enabled_ok);
+    fact(ProbeFact_PctlRead, answered, st.session_rc, !answered && R_SUCCEEDED(st.session_rc) ? "no command answered" : NULL);
     t_end("T2");
 }
 
@@ -638,6 +653,9 @@ static void t4_play_timer(void)
     probe_log(&s_log, "T4 sample unlocked=%s enabled=%s restricted=%s block=%s remaining_ns=%lld spent_ns=%llu extra_ns=%llu",
               RC(sample.unlocked_rc), RC(sample.enabled_rc), RC(sample.restricted_rc), RC(sample.block_rc),
               (long long)sample.remaining_ns, (unsigned long long)sample.spent_ns, (unsigned long long)sample.extra_ns);
+    if (!pt.session_valid) fact(ProbeFact_PlayTimer, false, pt.session_rc, NULL);
+    else if (!pt.fw_supported) fact(ProbeFact_PlayTimer, false, 0, "firmware older than 21.0.0");
+    else fact(ProbeFact_PlayTimer, pt.valid && pt.remaining_valid, pt.valid ? pt.remaining_rc : pt.config_rc, NULL);
     t_end("T4");
 }
 
@@ -673,7 +691,10 @@ static void t3_play_log(void)
                 }
             }
         }
+        fact(ProbeFact_PlayLog, R_SUCCEEDED(rc), rc, NULL);
         pdmqryExit();
+    } else {
+        fact(ProbeFact_PlayLog, false, rc, NULL);
     }
     t_end("T3");
 }
@@ -692,6 +713,7 @@ static void t14_applications(void)
         s32 got = 0;
         rc = nsListApplicationRecord(s_records, GAMES_SHOWN, 0, &got);
         probe_log(&s_log, "T14 nsListApplicationRecord rc=%s got=%d", RC(rc), (int)got);
+        fact(ProbeFact_AppList, R_SUCCEEDED(rc), rc, NULL);
         u32 lang_index = 0;
         nacp_console_language(&lang_index);
         for (s32 i = 0; R_SUCCEEDED(rc) && i < got && i < GAMES_SHOWN; i++) {
@@ -707,6 +729,8 @@ static void t14_applications(void)
                       ok ? (unsigned)s_control.nacp.parental_control_flag : 0u);
         }
         nsExit();
+    } else {
+        fact(ProbeFact_AppList, false, rc, NULL);
     }
     t_end("T14");
 }
@@ -1324,6 +1348,8 @@ static void run_selected(ProbeMask mask)
     day_start();
     probe_log_init(&s_log, sd_write, &s_sd, day_ms);
     probe_run_init(&s_run, mask);
+    memset(&s_facts, 0, sizeof(s_facts));
+    s_have_run = false;
     build_context();
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
@@ -1369,12 +1395,20 @@ static void run_selected(ProbeMask mask)
 
     probe_log(&s_log, "done lines=%u cut=%u errors=%u warnings=%u", s_log.lines, s_log.cut, s_log.by_level[ProbeLevel_Error],
               s_log.by_level[ProbeLevel_Warning]);
-    static char report[6144];
+    static char report[REPORT_MAX];
     static char svc[3000];
     svc[0] = '\0';
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off)
         probe_services_table(svc, sizeof(svc), s_services, PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64);
-    const size_t rn = probe_report(report, sizeof(report), PROBE_FLAVOR, PROBE_VERSION, s_context, svc, &s_run, s_log.lines);
+    if (s_run.status[probe_test_index("T1")] != ProbeRun_Off) {
+        s_facts.services = s_services;
+        s_facts.count    = PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64;
+    }
+    s_have_run = true;
+    static char apps[PROBE_APPS_TEXT_MAX];
+    probe_apps_text(apps, sizeof(apps), &s_facts);
+    probe_log_block(&s_log, "apps", apps);
+    const size_t rn = probe_report(report, sizeof(report), PROBE_FLAVOR, PROBE_VERSION, s_context, svc, apps, &s_run, s_log.lines);
     probe_logl(&s_log, ProbeLevel_Verbose, "report %u bytes", (unsigned)rn);
     if (!sd_write_text(REPORT_PATH, report, rn)) probe_logl(&s_log, ProbeLevel_Warning, "the report could not be written (%s)", REPORT_PATH);
     {   // a copy that keeps its place when the next run takes the newest one's
@@ -1581,6 +1615,18 @@ static ProbeTab view_journal(void)
 
 // ---- the report and the about page ----
 
+// What the apps could do, from the last run of this start.
+static ProbeTab view_apps(void)
+{
+    s_view.scene = Scene_Apps;
+    for (;;) {
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing || k == PKey_B) return ProbeTab_Trials;
+        if (k == PKey_L || k == PKey_R) return tab_beside(ProbeTab_Apps, k);
+    }
+}
+
 // Scrolls a text tab until the person leaves it.
 static ProbeTab view_scroll(ProbeTab tab, const char *text)
 {
@@ -1601,8 +1647,8 @@ static ProbeTab view_scroll(ProbeTab tab, const char *text)
 // The newest report, and where the last run stopped, read on the console.
 static ProbeTab view_report(void)
 {
-    static char text[6144 + 640];
-    size_t n = sd_read_text(REPORT_PATH, text, 6144);
+    static char text[REPORT_MAX + 640];
+    size_t n = sd_read_text(REPORT_PATH, text, REPORT_MAX);
     char run[640];
     const size_t rn = probe_state_format(&s_state, run, sizeof(run));
     if (rn && n + rn + 40 < sizeof(text)) n += (size_t)snprintf(text + n, sizeof(text) - n, "\n\nprobe.run (where the last run stood):\n%s", run);
@@ -1621,7 +1667,7 @@ static ProbeTab view_about(void)
 static void tabs(ProbeTab tab)
 {
     while (tab != ProbeTab_Trials && !s_closing)
-        tab = tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() : view_about();
+        tab = tab == ProbeTab_Apps ? view_apps() : tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() : view_about();
 }
 
 // The highlight glides to the cursor's row.
@@ -1745,10 +1791,11 @@ int main(void)
             if (s_closing) break;
             notice = "The previous log was kept as probe-" PROBE_FLAVOR ".previous.log.";
             start  = probe_mask_unasked(mask);   // the direct link is confirmed for each run
-            // A: back to the list; R: the run's journal first; + or B: quit.
+            // A: back to the list; X: what the apps could do; R: the run's journal; + or B: quit.
             PKey k = wait_key();
-            while (k != PKey_A && k != PKey_R && k != PKey_Plus && k != PKey_B && !s_closing) k = wait_key();
-            if (k == PKey_R) tabs(ProbeTab_Journal);
+            while (k != PKey_A && k != PKey_X && k != PKey_R && k != PKey_Plus && k != PKey_B && !s_closing) k = wait_key();
+            if (k == PKey_X) tabs(ProbeTab_Apps);
+            else if (k == PKey_R) tabs(ProbeTab_Journal);
             else if (k != PKey_A) break;
         }
     } else {

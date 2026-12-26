@@ -23,8 +23,8 @@ meanwhile). Copy `boreale-probe.nro` (Switch) or `boreale-probe-switch2.nro` (Sw
 loads NROs).
 
 The screen is the apps' Horizon at night: their landscape (aurora, mountains,
-lake, pines) under dark glass panels. Four tabs, gone round with **L** and **R**
-as in the apps: **Trials**, **Journal**, **Report** (the last one, and where the
+lake, pines) under dark glass panels. Five tabs, gone round with **L** and **R**
+as in the apps: **Trials**, **Apps** (below), **Journal**, **Report** (the last one, and where the
 last run stood) and **About**. During a run it shows the timed log as it comes,
 the trial in progress and a progress bar.
 
@@ -32,11 +32,30 @@ the trial in progress and a progress bar.
 |---|---|---|---|
 | Up / Down | move | | |
 | A | tick or untick (a trial that acts asks first) | | back to the list |
-| X | the defaults | | |
+| X | the defaults | | what the apps could do |
 | Y | every read (T13 included), or back to the defaults | | |
 | L / R | previous / next tab | | R: the run's journal |
 | + | run | | quit |
 | B or - | quit | skip the trial that is waiting for you (T13, T20 to T23) | quit |
+
+### What the apps could do
+
+The **Apps** tab (**X** at the end of a run) says, for PlayGuard and Pulka,
+function by function, what the last run shows this console would let them do.
+The report ends with the same list, one line per function under a stable key
+(`playguard.timer-read`), and the log has it too. It asks the console nothing:
+it reads what the trials found.
+
+| Verdict | When |
+|---|---|
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14) |
+| `impossible` | every service that leads to it was refused (T1), or the trial that reads it failed |
+| `not measured` | the trial did not run or was skipped, T1 does not try the service (`ncm`), or it is a write: the probe makes none |
+
+A service that opens is never enough for `possible`. It is what the console
+lets a program do, not what each app supports: PlayGuard does not support the
+Switch 2 yet. The tab shows the runs made since the probe started; before that,
+the report keeps the last one.
 
 ### The journal
 

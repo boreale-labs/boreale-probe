@@ -1,0 +1,188 @@
+// probe_apps — see probe_apps.h.
+// Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
+#include "probe_apps.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+// The services are the ones the apps' code opens (libnx's pctlInitialize tries
+// pctl:a, then pctl:s, then pctl:r; nsInitialize takes ns:am2; splCryptoInitialize
+// takes spl:mig), and the agent's manifest for the agent. Read on 2026-12-26 in
+// PlayGuard's source/core, Pulka's source/core and boreale-link's agent: a
+// function added there is added here.
+#define PCTL_ANY   "pctl:a,pctl:s,pctl:r,pctl"
+#define PCTL_WRITE "pctl:a,pctl:s"
+#define BSD        "bsd:u,bsd:s"
+
+#define PG ProbeProduct_PlayGuard
+#define PK ProbeProduct_Pulka
+
+const ProbeFeature PROBE_FEATURES[] = {
+    {PG, "playguard.parental-read",  "Read the parental controls",       {PCTL_ANY},   ProbeFact_PctlRead,  false, NULL},
+    {PG, "playguard.parental-write", "Change the age rating or the PIN", {PCTL_WRITE}, -1,                  true,  NULL},
+    {PG, "playguard.timer-read",     "Read the play time left",          {PCTL_ANY},   ProbeFact_PlayTimer, false, NULL},
+    {PG, "playguard.timer-write",    "Set a limit or a bedtime",         {PCTL_WRITE}, ProbeFact_PlayTimer, true,  NULL},
+    {PG, "playguard.play-log",       "Show the play time per game",      {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
+    {PG, "playguard.games",          "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
+    {PG, "playguard.games-check",    "Check the games' files",           {"ns:am2", "ncm"}, -1,             false, "no trial reads them"},
+    {PG, "playguard.games-delete",   "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
+    {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, -1,  true,  NULL},
+    {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   -1,                  false, "no trial reads the album"},
+    {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   -1,                  true,  NULL},
+    {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false,
+     "the agent (a sysmodule) is not started"},
+    {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, -1, false, "no trial uses the network"},
+    {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
+    {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     -1,                  false, "no trial reads them"},
+    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, -1, true, NULL},
+    {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
+    {PK, "pulka.homebrew",           "Install homebrew on the SD card",  {"fsp-srv", BSD, "ssl"}, -1,       true,  NULL},
+    {PK, "pulka.saves",              "Back up game saves",               {"acc:u0", "fsp-srv"}, -1,         false, "no trial reads a save"},
+    {PK, "pulka.play-time",          "Show the time spent per game",     {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
+    {PK, "pulka.comm",               "Follow the communication restriction", {PCTL_ANY}, ProbeFact_PctlRead, false, NULL},
+};
+const size_t PROBE_FEATURE_COUNT = sizeof(PROBE_FEATURES) / sizeof(PROBE_FEATURES[0]);
+
+static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14"};
+
+static void say(char *why, size_t cap, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void say(char *why, size_t cap, const char *fmt, ...)
+{
+    if (!why || !cap) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(why, cap, fmt, ap);
+    va_end(ap);
+}
+
+typedef enum { Need_Open, Need_Refused, Need_Untried, Need_Unlisted } Need;
+
+static bool listed(const char *name)
+{
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(PROBE_SERVICE_NAMES[i], name)) return true;
+    return false;
+}
+
+// One entry of `needs`: open when one of its services opened, refused when every
+// one was asked and refused. `names` gets those the reason is about.
+static Need need_state(const char *any_of, const ProbeFacts *facts, char *names, size_t cap)
+{
+    bool untried = false, unlisted = false;
+    size_t len = 0;
+    names[0] = '\0';
+    for (const char *p = any_of; *p;) {
+        const char *end = strchr(p, ',');
+        const size_t n = end ? (size_t)(end - p) : strlen(p);
+        char name[16];
+        snprintf(name, sizeof(name), "%.*s", (int)n, p);
+        p += n + (end ? 1 : 0);
+
+        const ProbeService *found = NULL;
+        for (size_t i = 0; facts->services && i < facts->count; i++)
+            if (facts->services[i].name && !strcmp(facts->services[i].name, name)) found = &facts->services[i];
+        if (found && found->tried && found->rc == 0) return Need_Open;
+        // "pctl", the old name, is left out of a reason: the three others say it.
+        if (strcmp(name, "pctl") != 0 && len + 1 < cap) {
+            const int w = snprintf(names + len, cap - len, "%s%s", len ? ", " : "", name);
+            if (w > 0) len += (size_t)w < cap - len ? (size_t)w : cap - len - 1;
+        }
+        if (!found || !found->tried) {
+            untried = true;
+            if (!listed(name)) unlisted = true;
+        }
+    }
+    return unlisted ? Need_Unlisted : untried ? Need_Untried : Need_Refused;
+}
+
+ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *facts, char *why, size_t cap)
+{
+    char names[64];
+    const ProbeRead *read = feature->read >= 0 ? &facts->reads[feature->read] : NULL;
+    const char *trial = feature->read >= 0 ? FACT_TRIAL[feature->read] : "";
+
+    for (size_t i = 0; i < PROBE_NEEDS_MAX && feature->needs[i]; i++) {
+        if (need_state(feature->needs[i], facts, names, sizeof(names)) == Need_Refused) {
+            say(why, cap, "%s refused", names);
+            return ProbeCan_No;
+        }
+    }
+    if (read && read->state == ProbeRead_Failed) {
+        if (read->note) say(why, cap, "%s could not read it: %s", trial, read->note);
+        else say(why, cap, "%s could not read it (0x%08X)", trial, (unsigned)read->rc);
+        return ProbeCan_No;
+    }
+    if (read && read->state == ProbeRead_Ok && !feature->writes) {
+        say(why, cap, "%s read it", trial);
+        return ProbeCan_Yes;
+    }
+    // A reading that was made proves its services open, whether T1 ran or not.
+    if (!read || read->state != ProbeRead_Ok) {
+        for (size_t i = 0; i < PROBE_NEEDS_MAX && feature->needs[i]; i++) {
+            const Need need = need_state(feature->needs[i], facts, names, sizeof(names));
+            if (need == Need_Unlisted) {
+                say(why, cap, "T1 does not try %s", names);
+                return ProbeCan_NotMeasured;
+            }
+            if (need == Need_Untried) {
+                say(why, cap, "%s not tried (T1)", names);
+                return ProbeCan_NotMeasured;
+            }
+        }
+    }
+    if (read && read->state == ProbeRead_NotTried) say(why, cap, "%s did not run", trial);
+    else if (feature->writes) say(why, cap, "the probe does not try this write");
+    else say(why, cap, "%s", feature->untried ? feature->untried : "no trial tries it");
+    return ProbeCan_NotMeasured;
+}
+
+const char *probe_can_name(ProbeCan can)
+{
+    return can == ProbeCan_Yes ? "possible" : can == ProbeCan_No ? "impossible" : "not measured";
+}
+
+const char *probe_product_name(ProbeProduct app)
+{
+    return app == ProbeProduct_Pulka ? "Pulka" : "PlayGuard";
+}
+
+void probe_apps_count(const ProbeFacts *facts, ProbeProduct app, unsigned counts[3])
+{
+    counts[0] = counts[1] = counts[2] = 0;
+    char why[PROBE_WHY_MAX];
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
+        if (PROBE_FEATURES[i].app == app) counts[probe_feature_verdict(&PROBE_FEATURES[i], facts, why, sizeof(why))]++;
+}
+
+static void put(char *out, size_t cap, size_t *len, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static void put(char *out, size_t cap, size_t *len, const char *fmt, ...)
+{
+    if (*len + 1 >= cap) return;
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(out + *len, cap - *len, fmt, ap);
+    va_end(ap);
+    if (n > 0) *len += (size_t)n < cap - *len ? (size_t)n : cap - *len - 1;
+}
+
+size_t probe_apps_text(char *out, size_t cap, const ProbeFacts *facts)
+{
+    if (!out || !cap) return 0;
+    out[0] = '\0';
+    size_t len = 0;
+    for (int app = 0; app < ProbeProduct_Count; app++) {
+        unsigned counts[3];
+        probe_apps_count(facts, (ProbeProduct)app, counts);
+        put(out, cap, &len, "%s: %u possible, %u impossible, %u not measured\n", probe_product_name((ProbeProduct)app),
+            counts[ProbeCan_Yes], counts[ProbeCan_No], counts[ProbeCan_NotMeasured]);
+        for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) {
+            const ProbeFeature *f = &PROBE_FEATURES[i];
+            if (f->app != (ProbeProduct)app) continue;
+            char why[PROBE_WHY_MAX];
+            const ProbeCan can = probe_feature_verdict(f, facts, why, sizeof(why));
+            put(out, cap, &len, "  %-24s %-12s  %s: %s\n", f->key, probe_can_name(can), f->name, why);
+        }
+    }
+    return len;
+}

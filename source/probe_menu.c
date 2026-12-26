@@ -479,7 +479,7 @@ static void put(Out *o, const char *fmt, ...)
     o->len += (size_t)n < o->cap - o->len ? (size_t)n : o->cap - o->len - 1;
 }
 
-size_t probe_report(char *out, size_t cap, const char *flavor, const char *version, const char *context, const char *services, const ProbeRun *run, unsigned log_lines)
+size_t probe_report(char *out, size_t cap, const char *flavor, const char *version, const char *context, const char *services, const char *apps, const ProbeRun *run, unsigned log_lines)
 {
     Out o = {out, cap, 0};
     if (!out || !cap) return 0;
@@ -500,6 +500,7 @@ size_t probe_report(char *out, size_t cap, const char *flavor, const char *versi
                run->result[i], run->result[i][0] ? "  -  " : "", PROBE_TESTS[i].title);
     }
     if (services && services[0]) put(&o, "\nServices T1 tried (what each is for in our programs):\n%s", services);
+    if (apps && apps[0]) put(&o, "\nWhat the apps could do on this console (from the results above; a session that opens is not a write that works):\n%s", apps);
     put(&o, "\nOverall: %s in %u ms\n", probe_run_status_name(probe_run_worst(run)), (unsigned)run->total_ms);
     return o.len;
 }

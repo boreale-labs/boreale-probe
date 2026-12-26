@@ -141,7 +141,7 @@ static void header(Canvas *canvas, Font *font, const char *flavor, const char *v
     snprintf(buf, sizeof(buf), "%s  ·  %s", version ? version : "?", flavor ? flavor : "?");
     say(canvas, font, 105, 66, buf, 14, C_MUTED);
     if (tab >= 0) {
-        static const char *const TABS[ProbeTab_Count] = {"Trials", "Journal", "Report", "About"};
+        static const char *const TABS[ProbeTab_Count] = {"Trials", "Apps", "Journal", "Report", "About"};
         int x = 440;
         keycap(canvas, font, x, 41, 30, "L");
         x += 46;
@@ -367,11 +367,56 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
     int hx = 40;
     if (finished) {
         hint(canvas, font, &hx, FOOT_Y, "A", "back to the list");
+        hint(canvas, font, &hx, FOOT_Y, "X", "what the apps could do");
         hint(canvas, font, &hx, FOOT_Y, "R", "journal");
         hint(canvas, font, &hx, FOOT_Y, "+", "quit");
     } else if (run->current < PROBE_TEST_COUNT && PROBE_TESTS[run->current].person) {
         hint(canvas, font, &hx, FOOT_Y, "B", "skip this trial");
     }
+}
+
+// ---- what the apps could do ----
+
+#define APP_W 592
+#define APP_ROW 41
+
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, facts ? "Last run" : "Ready", facts ? C_BLUE : C_TEAL, ProbeTab_Apps);
+
+    static const ProbeFacts NONE;
+    for (int app = 0; app < ProbeProduct_Count; app++) {
+        const int x = 40 + app * (APP_W + 16);
+        gfx_glass(canvas, x, TOP, APP_W, 544, 20, C_GLASS, C_EDGE);
+        say(canvas, title, x + 20, TOP + 12, probe_product_name((ProbeProduct)app), 22, C_TEXT);
+        unsigned counts[3];
+        probe_apps_count(facts ? facts : &NONE, (ProbeProduct)app, counts);
+        char sum[96];
+        if (facts) snprintf(sum, sizeof(sum), "%u possible  ·  %u impossible  ·  %u not measured", counts[ProbeCan_Yes],
+                            counts[ProbeCan_No], counts[ProbeCan_NotMeasured]);
+        else snprintf(sum, sizeof(sum), "no run yet");
+        right(canvas, font, x + APP_W - 20, TOP + 19, sum, 13, C_MUTED);
+
+        int y = TOP + 46;
+        for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) {
+            const ProbeFeature *f = &PROBE_FEATURES[i];
+            if (f->app != (ProbeProduct)app) continue;
+            char why[PROBE_WHY_MAX];
+            const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
+            const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
+            chip(canvas, font, x + 16, y + 9, probe_can_name(can), color);
+            fit(canvas, font, x + 130, y + 3, APP_W - 146, f->name, 15, C_TEXT);
+            fit(canvas, font, x + 130, y + 22, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
+            y += APP_ROW;
+        }
+    }
+    foot(canvas);
+    int hx = 40;
+    hint(canvas, font, &hx, FOOT_Y, "L R", "tabs");
+    hint(canvas, font, &hx, FOOT_Y, "B", "back");
+    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, "What the console lets a program do, not what each app supports.", 14, C_MUTED);
 }
 
 // ---- the journal ----

@@ -667,7 +667,12 @@ static void test_journal(void)
     // Only the newest are kept, oldest first.
     static char many[(PROBE_JOURNAL_MAX + 7) * 40];
     size_t n = 0;
-    for (int i = 0; i < PROBE_JOURNAL_MAX + 7; i++) n += (size_t)snprintf(many + n, sizeof(many) - n, "10:00:00.000 I T1 %d\n", i);
+    for (int i = 0; i < PROBE_JOURNAL_MAX + 7; i++) {
+        const int w = snprintf(many + n, sizeof(many) - n, "10:00:00.000 I T1 %d\n", i);
+        CHECK(w > 0 && (size_t)w < sizeof(many) - n);
+        if (w <= 0 || (size_t)w >= sizeof(many) - n) break;
+        n += (size_t)w;
+    }
     probe_journal_load(&j, many);
     CHECK(j.count == PROBE_JOURNAL_MAX);
     CHECK(strcmp(j.lines[0].text, "7") == 0 && atoi(j.lines[PROBE_JOURNAL_MAX - 1].text) == PROBE_JOURNAL_MAX + 6);

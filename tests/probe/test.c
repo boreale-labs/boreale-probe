@@ -35,14 +35,18 @@ static void test_lines(void)
     ProbeLog log;
     probe_log_init(&log, mem_sink, &m, fake_clock);
     probe_log(&log, "T1 %s rc=%u", "pctl:s", 7u);
-    CHECK(strcmp(m.text, "[   1234 ms] I T1 pctl:s rc=7\n") == 0);
     CHECK(m.writes == 1 && log.lines == 1 && log.cut == 0);
+    CHECK(strcmp(m.text, "00:00:01.234 I probe T1 pctl:s rc=7\n") == 0);
+    probe_log_module(&log, "T1");
+    m.len = 0;
+    probe_log(&log, "T1 pctl:s rc=%u", 7u);   // the module is not said twice
+    CHECK(strcmp(m.text, "00:00:01.234 I T1 pctl:s rc=7\n") == 0);
 
-    // No clock: no time, the level stays.
+    // No clock: the time is unknown.
     Mem n = {{0}, 0, 0};
     probe_log_init(&log, mem_sink, &n, NULL);
     probe_log(&log, "plain");
-    CHECK(strcmp(n.text, "I plain\n") == 0);
+    CHECK(strcmp(n.text, "--:--:--.--- I probe plain\n") == 0);
 
     // A line over the limit is cut, ends with a newline, and is counted.
     Mem c = {{0}, 0, 0};
@@ -71,7 +75,7 @@ static void test_levels(void)
     probe_logl(&log, ProbeLevel_Info, "i");
     probe_logl(&log, ProbeLevel_Debug, "d");
     probe_logl(&log, ProbeLevel_Verbose, "v");
-    CHECK(strcmp(m.text, "E e\nW w\nI i\nD d\nV v\n") == 0);
+    CHECK(strcmp(m.text, "--:--:--.--- E probe e\n--:--:--.--- W probe w\n--:--:--.--- I probe i\n--:--:--.--- D probe d\n--:--:--.--- V probe v\n") == 0);
     CHECK(log.lines == 5);
     CHECK(probe_level_letter((ProbeLevel)99) == 'I');
 }
@@ -82,7 +86,7 @@ static void test_block(void)
     ProbeLog log;
     probe_log_init(&log, mem_sink, &m, NULL);
     probe_log_block(&log, "pctl", "1006 a\n1031 b\n\nlast");
-    CHECK(strcmp(m.text, "I pctl 1006 a\nI pctl 1031 b\nI pctl \nI pctl last\n") == 0);
+    CHECK(strcmp(m.text, "--:--:--.--- I probe pctl 1006 a\n--:--:--.--- I probe pctl 1031 b\n--:--:--.--- I probe pctl \n--:--:--.--- I probe pctl last\n") == 0);
     CHECK(log.lines == 4);
     probe_log_block(&log, NULL, NULL);
     CHECK(log.lines == 4);
@@ -428,11 +432,11 @@ static void test_run(void)
     probe_run_result(&run, 99, "x");
 
     // The tail keeps the newest lines, without the time prefix or the line break.
-    probe_run_tail(&run, "[   1234 ms] I T1 pctl:s rc=7\n", 30);
-    CHECK(strcmp(run.tail[0], "T1 pctl:s rc=7") == 0 && run.tail_total == 1 && run.tail_level[0] == 'I');
+    probe_run_tail(&run, "00:00:01.234 I T1 pctl:s rc=7\n", 30);
+    CHECK(strcmp(run.tail[0], "pctl:s rc=7") == 0 && strcmp(run.tail_module[0], "T1") == 0 && run.tail_total == 1 && run.tail_level[0] == 'I');
     for (int i = 0; i < 10; i++) {
-        char l[40];
-        int k = snprintf(l, sizeof(l), "I line %d\n", i);
+        char l[64];
+        int k = snprintf(l, sizeof(l), "00:00:02.000 I probe line %d\n", i);
         probe_run_tail(&run, l, (size_t)k);
     }
     CHECK(run.tail_total == 11 && strcmp(run.tail[1], "line 0") == 0);
@@ -442,6 +446,7 @@ static void test_run(void)
     CHECK(strlen(run.tail[(run.tail_total - 1) % PROBE_TAIL_LINES]) == PROBE_TAIL_WIDTH);
 }
 
+#include "probe_scene.h"
 #include "probe_view.h"
 
 static unsigned long hash_canvas(const Canvas *c)
@@ -495,6 +500,11 @@ static void test_view(void)
 {
     // A face is needed to measure and draw text: any TrueType file will do (the
     // console gives the shared font). Without one on this host, only the shapes are checked.
+    size_t dsize = 0;
+    const void *ddata = probe_scene_font(&dsize);
+    static Font display;
+    CHECK(font_add_face(&display, ddata, dsize));
+    probe_view_display_font(&display);
     size_t fsize = 0;
     unsigned char *fdata = read_file("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", &fsize);
     Font font;
@@ -510,12 +520,12 @@ static void test_view(void)
         const char *sfx = pass ? "-1080" : "";
         char name[64];
 
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), 0, probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
+        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
         CHECK(px[0] != 0 && px[(h / 2) * w + w / 2] != 0);   // the page is painted
         const unsigned long menu_hash = hash_canvas(&c);
         snprintf(name, sizeof(name), "menu%s", sfx);
         save_ppm(&c, name);
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), NULL);
+        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), (float)probe_test_index("T1"), NULL);
         CHECK(hash_canvas(&c) != menu_hash);   // the cursor and the warning moved
 
         const unsigned long before = hash_canvas(&c);
@@ -533,17 +543,17 @@ static void test_view(void)
         ProbeRun run;
         probe_run_init(&run, probe_mask_defaults());
         const char *lines[] = {
-            "[    120 ms] I begin T1 services (open, close)",
-            "[    130 ms] I T1 trying pctl:s",
-            "[    140 ms] W T1 pdm:ntfy rc=0x00000415 (2021-0002)",
-            "[    150 ms] I T1 verdict=GO opened=24 refused=2",
-            "[    160 ms] E T2 something failed",
-            "[    170 ms] D T2 raw bytes 00 01 02",
-            "[   1210 ms] I begin T4 play timer",
-            "[   1260 ms] I T4 limit=02:00 remaining=01:14 state=running",
-            "[   2310 ms] I begin T3 play log",
-            "[   2330 ms] I T3 24 events, newest 2026-12-20",
-            "[   3400 ms] I begin T14 installed applications",
+            "00:00:00.120 I probe begin T1 services (open, close)",
+            "00:00:00.130 I T1 trying pctl:s",
+            "00:00:00.140 W T1 pdm:ntfy rc=0x00000415 (2021-0002)",
+            "00:00:00.150 I T1 verdict=GO opened=24 refused=2",
+            "00:00:00.160 E T2 something failed",
+            "00:00:00.170 D T2 raw bytes 00 01 02",
+            "00:00:01.210 I probe begin T4 play timer",
+            "00:00:01.260 I T4 limit=02:00 remaining=01:14 state=running",
+            "00:00:02.310 I probe begin T3 play log",
+            "00:00:02.330 I T3 24 events, newest 2026-12-20",
+            "00:00:03.400 I probe begin T14 installed applications",
         };
         for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {   // some trials done, to show the bar
             if (!probe_mask_has(run.mask, i) || i > 2) continue;
@@ -561,21 +571,50 @@ static void test_view(void)
         CHECK(hash_canvas(&c) != running);
         snprintf(name, sizeof(name), "finished%s", sfx);
         save_ppm(&c, name);
+        // The journal of a run: the lines, the column, the picker and a line whole.
+        static char jt[] = "10:42:07.315 I probe Boreale probe 1.2.3 (switch).\n"
+                           "10:42:07.320 I T1 begin T1 services (open, close)\n"
+                           "10:42:07.410 W T1 pdm:ntfy rc=0x00000415 (2021-0002)\n"
+                           "10:42:07.530 I T1 verdict=GO opened=24 refused=2\n"
+                           "10:42:08.110 E T2 something failed\n"
+                           "10:42:08.170 D T2 raw bytes 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f, and a long tail that must be cut at the edge of the panel\n"
+                           "10:42:08.200 V T2 session closed\n";
+        static ProbeJournal journal;
+        static bool loaded;
+        if (!loaded) {
+            probe_journal_init(&journal);
+            probe_journal_load(&journal, jt);
+            loaded = true;
+        }
+        probe_view_journal(&c, &font, "switch", "1.2.3", &journal, "This run", 0, 4, -1);
+        snprintf(name, sizeof(name), "journal%s", sfx);
+        save_ppm(&c, name);
+        const unsigned long on_lines = hash_canvas(&c);
+        probe_view_journal(&c, &font, "switch", "1.2.3", &journal, "This run", 0, 4, ProbeColumn_Level);
+        CHECK(hash_canvas(&c) != on_lines);
+        static const char *const LEVELS[] = {"Error", "Warning", "Info", "Debug", "Verbose"};
+        probe_view_picker(&c, &font, "Level shown", LEVELS, 5, 4);
+        snprintf(name, sizeof(name), "picker%s", sfx);
+        save_ppm(&c, name);
+        probe_view_journal(&c, &font, "switch", "1.2.3", &journal, "This run", 0, 5, -1);
+        probe_view_line(&c, &font, &journal.lines[5]);
+        snprintf(name, sizeof(name), "line%s", sfx);
+        save_ppm(&c, name);
         // The last report, read on the console.
         static char rep[3072];
         probe_report(rep, sizeof(rep), "switch", "1.2.3", "utc=20261221-004530\nhos=23.0.1 mode=handheld\nkaihen/system.json={\"build\":\"20261208.1\"}", "pctl:s open\n", &run, 61);
-        const size_t rep_lines = probe_view_text(&c, &font, "switch", "1.2.3", "last report", rep, 0);
+        const size_t rep_lines = probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_Report, rep, 0);
         CHECK(rep_lines > 10 && rep_lines < 60);
         const unsigned long top = hash_canvas(&c);
         snprintf(name, sizeof(name), "report%s", sfx);
         save_ppm(&c, name);
-        probe_view_text(&c, &font, "switch", "1.2.3", "last report", rep, 3);
+        probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_Report, rep, 3);
         CHECK(hash_canvas(&c) != top);   // scrolling moves the rep_lines
-        CHECK(probe_view_text(&c, &font, "switch", "1.2.3", "last report", "", 0) == 0);
+        CHECK(probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_Report, "", 0) == 0);
         // The about page.
         static char about[2048];
         probe_about_text(about, sizeof(about), "switch", "1.2.3");
-        const size_t about_lines = probe_view_text(&c, &font, "switch", "1.2.3", "about", about, 0);
+        const size_t about_lines = probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_About, about, 0);
         CHECK(about_lines > 10 && about_lines <= PROBE_VIEW_TEXT_ROWS);   // it fits on one screen
         snprintf(name, sizeof(name), "about%s", sfx);
         save_ppm(&c, name);
@@ -601,7 +640,45 @@ static void test_view(void)
     }
     CHECK(probe_view_percent(&r) == 100);
     font_close(&font);
+    probe_view_display_font(NULL);
+    font_close(&display);
+    probe_scene_close();
     free(fdata);
+}
+
+static void test_journal(void)
+{
+    static ProbeJournal j;
+    probe_journal_init(&j);
+    char text[] = "10:42:07.315 I T1 one\r\n\n10:42:07.316 E T2 two\n--:--:--.--- W probe three\nnot a record\n10:42:07.317 D T1 four";
+    probe_journal_load(&j, text);
+    CHECK(j.count == 5 && j.shown_count == 5 && j.errors == 1 && j.warnings == 1);
+    CHECK(strcmp(j.lines[0].text, "one") == 0 && strcmp(j.lines[0].time, "10:42:07.315") == 0);
+    CHECK(j.lines[2].time[0] == '\0' && strcmp(j.lines[3].text, "not a record") == 0);
+    CHECK(j.module_count == 3 && strcmp(j.modules[0], "T1") == 0 && strcmp(j.modules[2], "probe") == 0);
+    probe_journal_filter(&j, BL_LOG_WARN, "");
+    CHECK(j.shown_count == 2);
+    probe_journal_filter(&j, BL_LOG_VERBOSE, "T1");
+    CHECK(j.shown_count == 2 && j.errors == 0);
+    CHECK(probe_journal_next_error(&j, 0) == -1);
+    probe_journal_filter(&j, BL_LOG_VERBOSE, "");
+    CHECK(probe_journal_next_error(&j, 0) == 1 && probe_journal_next_error(&j, 1) == 1);
+
+    // Only the newest are kept, oldest first.
+    static char many[(PROBE_JOURNAL_MAX + 7) * 40];
+    size_t n = 0;
+    for (int i = 0; i < PROBE_JOURNAL_MAX + 7; i++) {
+        const int w = snprintf(many + n, sizeof(many) - n, "10:00:00.000 I T1 %d\n", i);
+        CHECK(w > 0 && (size_t)w < sizeof(many) - n);
+        if (w <= 0 || (size_t)w >= sizeof(many) - n) break;
+        n += (size_t)w;
+    }
+    probe_journal_load(&j, many);
+    CHECK(j.count == PROBE_JOURNAL_MAX);
+    CHECK(strcmp(j.lines[0].text, "7") == 0 && atoi(j.lines[PROBE_JOURNAL_MAX - 1].text) == PROBE_JOURNAL_MAX + 6);
+    CHECK(atoi(j.lines[PROBE_JOURNAL_MAX / 2].text) == 7 + PROBE_JOURNAL_MAX / 2);
+    probe_journal_load(&j, NULL);
+    CHECK(j.count == 0 && j.shown_count == 0);
 }
 
 static void test_about_text(void)
@@ -684,8 +761,8 @@ static void test_report(void)
     CHECK(n > 0 && strstr(rep, "(switch2)") && strstr(rep, "42 lines") && strstr(rep, "T1   ok") && strstr(rep, "GO  -  "));
     CHECK(strstr(rep, "T21  off") && strstr(rep, "Overall: ok"));
     // The tail keeps the level and the time, and the newest lines.
-    probe_run_tail(&run, "[   1234 ms] W T1 refused\n", 26);
-    CHECK(strcmp(run.tail[0], "T1 refused") == 0 && run.tail_level[0] == 'W' && run.tail_ms[0] == 1234);
+    probe_run_tail(&run, "00:00:01.234 W T1 refused\n", 26);
+    CHECK(strcmp(run.tail[0], "refused") == 0 && run.tail_level[0] == 'W' && strcmp(run.tail_time[0], "00:00:01.234") == 0);
 }
 
 int main(void)
@@ -711,5 +788,6 @@ int main(void)
     test_report_files();
     test_services_table();
     test_about_text();
+    test_journal();
     return CHECK_DONE("probe");
 }

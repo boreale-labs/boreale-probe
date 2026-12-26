@@ -167,7 +167,8 @@ typedef struct {
     ProbeMask      mask;
     char           tail[PROBE_TAIL_LINES][PROBE_TAIL_WIDTH + 1];
     char           tail_level[PROBE_TAIL_LINES];   // E W I D V
-    uint32_t       tail_ms[PROBE_TAIL_LINES];
+    char           tail_time[PROBE_TAIL_LINES][13];   // "HH:MM:SS.mmm"
+    char           tail_module[PROBE_TAIL_LINES][12];
     unsigned       tail_total;
     uint32_t       total_ms;
 } ProbeRun;
@@ -176,8 +177,8 @@ void probe_run_init(ProbeRun *run, ProbeMask mask);
 void probe_run_begin(ProbeRun *run, size_t index, const ProbeLog *log);
 void probe_run_end(ProbeRun *run, size_t index, const ProbeLog *log, bool skipped, uint32_t elapsed_ms);
 void probe_run_result(ProbeRun *run, size_t index, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
-// The newest log line, for the screen's tail: the "[ms] L " prefix is read into
-// the time and the level, the line break dropped, the text cut to the width.
+// The newest log line, for the screen's tail: split into the time, the level,
+// the module and the text (bl_log), the line break dropped, the text cut.
 void probe_run_tail(ProbeRun *run, const char *line, size_t len);
 
 const char *probe_run_status_name(ProbeRunStatus status);   // "ok", "warn", "FAIL", "skip", "..."

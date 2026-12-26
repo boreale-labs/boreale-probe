@@ -1,76 +1,78 @@
-// probe_view — see probe_view.h.
+// probe_view — see probe_view.h. The colours are the sites' and the kit's
+// Horizon ones (boreale-site assets/landscape.css): dark glass over the
+// landscape, turquoise for what is chosen, amber and coral for what to mind.
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "probe_view.h"
 
 #include <stdio.h>
 #include <string.h>
 
-// The palette: near-black page, slightly lighter cards, a yellow for the step a
-// trial begins, green for a verdict, orange and red for a refusal and an error.
-#define C_BG_TOP    rgba(14, 14, 15, 255)
-#define C_BG_BOTTOM rgba(10, 10, 11, 255)
-#define C_CARD      rgba(22, 22, 24, 255)
-#define C_BORDER    rgba(38, 38, 42, 255)
-#define C_TEXT      rgba(232, 232, 234, 255)
-#define C_DIM       rgba(112, 112, 118, 255)
-#define C_YELLOW    rgba(240, 192, 48, 255)
-#define C_GREEN     rgba(52, 211, 153, 255)
-#define C_ORANGE    rgba(251, 146, 60, 255)
-#define C_RED       rgba(248, 113, 113, 255)
-#define C_TRACK     rgba(38, 38, 42, 255)
-#define C_SELECT    rgba(34, 34, 40, 255)
+#include "probe_scene.h"
+
+#define C_TEXT    rgba(238, 243, 251, 255)
+#define C_MUTED   rgba(169, 184, 208, 255)
+#define C_FAINT   rgba(112, 130, 162, 255)
+#define C_TEAL    rgba(63, 224, 189, 255)
+#define C_BLUE    rgba(111, 208, 255, 255)
+#define C_VIOLET  rgba(166, 132, 255, 255)
+#define C_AMBER   rgba(255, 196, 104, 255)
+#define C_CORAL   rgba(255, 122, 133, 255)
+#define C_INK     rgba(8, 16, 32, 255)
+#define C_GLASS   rgba(11, 20, 40, 214)
+#define C_GLASS_2 rgba(11, 20, 40, 250)
+#define C_EDGE    rgba(232, 238, 247, 36)
+#define C_FOCUS   rgba(90, 130, 200, 62)
+#define C_TRACK   rgba(232, 238, 247, 30)
 
 #define PAGE_W 1280
 #define PAGE_H 720
-#define MARGIN 24
+#define TOP    104
+#define FOOT_Y 674
+
+static Font *s_display;
+
+void probe_view_display_font(Font *display) { s_display = display; }
+
+static Font *title_font(Font *font) { return s_display && s_display->face_count ? s_display : font; }
 
 static void frame_begin(Canvas *canvas)
 {
     float sw = (float)canvas->width / (float)PAGE_W;
     float sh = (float)canvas->height / (float)PAGE_H;
     const float scale = sw < sh ? sw : sh;
+    probe_scene_draw(canvas);
     gfx_set_transform(scale, (canvas->width - (int)((float)PAGE_W * scale)) / 2, (canvas->height - (int)((float)PAGE_H * scale)) / 2);
-    gfx_fill_gradient(canvas, C_BG_TOP, C_BG_BOTTOM);
 }
 
-// The logo, small: the icon's frame in the aurora's colours round the night sky,
-// and a probe's pulse across it. Drawn from rectangles, so the screen needs no image.
-static void mark(Canvas *canvas, int x, int y)
+static void say(Canvas *canvas, Font *font, int x, int y, const char *text, int size, uint32_t color)
 {
-    gfx_round_rect(canvas, x, y, 36, 36, 9, rgba(0, 255, 204, 255));
-    gfx_round_rect(canvas, x + 2, y + 2, 32, 32, 7, rgba(51, 187, 255, 255));
-    gfx_round_rect(canvas, x + 4, y + 4, 28, 28, 6, rgba(11, 20, 48, 255));
-    gfx_rect(canvas, x + 7, y + 19, 6, 2, rgba(232, 238, 247, 255));
-    gfx_rect(canvas, x + 13, y + 11, 2, 10, rgba(0, 255, 204, 255));
-    gfx_rect(canvas, x + 15, y + 11, 2, 2, rgba(0, 255, 204, 255));
-    gfx_rect(canvas, x + 17, y + 11, 2, 18, rgba(0, 255, 204, 255));
-    gfx_rect(canvas, x + 19, y + 27, 2, 2, rgba(0, 255, 204, 255));
-    gfx_rect(canvas, x + 21, y + 17, 2, 12, rgba(0, 255, 204, 255));
-    gfx_rect(canvas, x + 23, y + 19, 6, 2, rgba(232, 238, 247, 255));
+    font_draw(font, canvas, x, y, text, size, color, 0, false);
 }
 
-static void header(Canvas *canvas, Font *font, const char *flavor, const char *version, const char *status, uint32_t status_color)
+// One line, cut with "..." when it is wider than `width`.
+static void fit(Canvas *canvas, Font *font, int x, int y, int width, const char *text, int size, uint32_t color)
 {
-    gfx_card(canvas, MARGIN, MARGIN, PAGE_W - 2 * MARGIN, 52, 10, C_CARD, C_BORDER);
-    mark(canvas, MARGIN + 12, MARGIN + 8);
-    int x = MARGIN + 12 + 36 + 14;
-    font_draw(font, canvas, x, MARGIN + 14, "Boreale probe", 17, C_TEXT, 0, true);
-    x += font_width(font, "Boreale probe", 17) + 18;
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%s  %s", version ? version : "?", flavor ? flavor : "?");
-    font_draw(font, canvas, x, MARGIN + 16, buf, 14, C_DIM, 0, false);
-    const int w = font_width(font, status, 15);
-    font_draw(font, canvas, PAGE_W - MARGIN - 22 - w, MARGIN + 15, status, 15, status_color, 0, false);
+    if (font_width(font, text, size) <= width) {
+        say(canvas, font, x, y, text, size, color);
+        return;
+    }
+    char cut[256];
+    size_t lo = 0, hi = strlen(text);
+    if (hi > sizeof(cut) - 4) hi = sizeof(cut) - 4;
+    while (lo < hi) {
+        size_t mid = (lo + hi + 1) / 2;
+        snprintf(cut, sizeof(cut), "%.*s...", (int)mid, text);
+        if (font_width(font, cut, size) <= width) lo = mid;
+        else hi = mid - 1;
+    }
+    while (lo && ((unsigned char)text[lo] & 0xc0) == 0x80) lo--;   // never inside a character
+    snprintf(cut, sizeof(cut), "%.*s...", (int)lo, text);
+    say(canvas, font, x, y, cut, size, color);
 }
 
-static void log_card(Canvas *canvas)
+static void right(Canvas *canvas, Font *font, int x, int y, const char *text, int size, uint32_t color)
 {
-    gfx_card(canvas, MARGIN, 90, PAGE_W - 2 * MARGIN, 518, 10, C_CARD, C_BORDER);
-}
-
-static void footer_card(Canvas *canvas)
-{
-    gfx_card(canvas, MARGIN, 620, PAGE_W - 2 * MARGIN, 76, 10, C_CARD, C_BORDER);
+    say(canvas, font, x - font_width(font, text, size), y, text, size, color);
 }
 
 // Draws `text` word-wrapped in `width`, returns the y after the last line.
@@ -78,7 +80,7 @@ static int wrapped(Canvas *canvas, Font *font, int x, int y, int width, const ch
 {
     char line[256];
     const char *p = text;
-    const int pitch = size + 6;
+    const int pitch = size + size / 2;
     while (*p) {
         while (*p == ' ') p++;
         size_t n = 0, last_space = 0;
@@ -87,7 +89,7 @@ static int wrapped(Canvas *canvas, Font *font, int x, int y, int width, const ch
             if (p[n] == ' ') last_space = n;
             memcpy(line, p, n + 1);
             line[n + 1] = '\0';
-            if (font_width(font, line, size) > width) {
+            if (((unsigned char)p[n + 1] & 0xc0) != 0x80 && font_width(font, line, size) > width) {
                 n = last_space ? last_space : n;
                 break;
             }
@@ -95,94 +97,214 @@ static int wrapped(Canvas *canvas, Font *font, int x, int y, int width, const ch
         }
         memcpy(line, p, n);
         line[n] = '\0';
-        font_draw(font, canvas, x, y, line, size, color, 0, false);
+        say(canvas, font, x, y, line, size, color);
         y += pitch;
-        p += n;
+        p += n ? n : 1;
     }
     return y;
 }
 
+// The probe's mark, as its icon: the aurora's frame round the night, a pulse across.
+static void mark(Canvas *canvas, int x, int y)
+{
+    gfx_round_rect(canvas, x, y, 48, 48, 12, rgba(51, 187, 255, 255));
+    gfx_outline(canvas, x, y, 48, 48, 12, rgba(0, 255, 204, 255), 2.0f);
+    gfx_round_rect(canvas, x + 5, y + 5, 38, 38, 7, C_INK);
+    static const float p[][2] = {{9, 25}, {17, 25}, {21, 15}, {27, 34}, {31, 22}, {33, 25}, {39, 25}};
+    for (int i = 0; i + 1 < 7; i++)
+        gfx_line(canvas, (float)x + p[i][0], (float)y + p[i][1], (float)x + p[i + 1][0], (float)y + p[i + 1][1], 2.6f, C_TEXT);
+}
+
+// A small labelled capsule; returns its width.
+static int chip(Canvas *canvas, Font *font, int x, int y, const char *label, uint32_t color)
+{
+    const int w = font_width(font, label, 13) + 20;
+    gfx_round_rect(canvas, x, y, w, 22, 11, (color & 0x00ffffffu) | 0x2c000000u);
+    gfx_outline(canvas, x, y, w, 22, 11, (color & 0x00ffffffu) | 0x90000000u, 1.0f);
+    say(canvas, font, x + 10, y + 3, label, 13, color);
+    return w;
+}
+
+static void keycap(Canvas *canvas, Font *font, int x, int y, int w, const char *key)
+{
+    gfx_round_rect(canvas, x, y, w, 26, 13, rgba(232, 238, 247, 232));
+    say(canvas, font, x + (w - font_width(font, key, 13)) / 2, y + 5, key, 13, C_INK);
+}
+
+// The title, the tabs (tab -1: none, while it runs or a run just ended) and the state.
+static void header(Canvas *canvas, Font *font, const char *flavor, const char *version, const char *status, uint32_t status_color, int tab)
+{
+    Font *title = title_font(font);
+    mark(canvas, 40, 30);
+    say(canvas, title, 104, 28, "Boreale probe", 30, C_TEXT);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s  ·  %s", version ? version : "?", flavor ? flavor : "?");
+    say(canvas, font, 105, 66, buf, 14, C_MUTED);
+    if (tab >= 0) {
+        static const char *const TABS[ProbeTab_Count] = {"Trials", "Journal", "Report", "About"};
+        int x = 440;
+        keycap(canvas, font, x, 41, 30, "L");
+        x += 46;
+        for (int i = 0; i < ProbeTab_Count; i++) {
+            const int w = font_width(title, TABS[i], 19);
+            say(canvas, title, x + 12, 41, TABS[i], 19, i == tab ? C_TEXT : C_MUTED);
+            if (i == tab) gfx_brand_pill(canvas, x + 12, 72, w, 4, w);
+            x += w + 30;
+        }
+        keycap(canvas, font, x + 4, 41, 30, "R");
+    }
+    const int w = font_width(font, status, 15) + 48;
+    gfx_glass(canvas, PAGE_W - 40 - w, 38, w, 32, 16, C_GLASS, C_EDGE);
+    gfx_round_rect(canvas, PAGE_W - 40 - w + 15, 49, 10, 10, 5, status_color);
+    say(canvas, font, PAGE_W - 40 - w + 34, 45, status, 15, C_TEXT);
+}
+
+// A key cap and what it does, on the dark foot of the landscape.
 static void hint(Canvas *canvas, Font *font, int *x, int y, const char *key, const char *label)
 {
-    const int kw = font_width(font, key, 13) + 18;
-    gfx_round_rect(canvas, *x, y, kw, 24, 6, C_TRACK);
-    font_draw(font, canvas, *x + 9, y + 4, key, 13, C_TEXT, 0, true);
-    font_draw(font, canvas, *x + kw + 8, y + 3, label, 14, C_DIM, 0, false);
-    *x += kw + 8 + font_width(font, label, 14) + 26;
+    const int kw = font_width(font, key, 13);
+    const int w = kw + 14 < 26 ? 26 : kw + 14;
+    gfx_round_rect(canvas, *x, y, w, 26, 13, rgba(232, 238, 247, 232));
+    say(canvas, font, *x + (w - kw) / 2, y + 5, key, 13, C_INK);
+    say(canvas, font, *x + w + 8, y + 4, label, 14, C_TEXT);
+    *x += w + 8 + font_width(font, label, 14) + 24;
+}
+
+static void foot(Canvas *canvas) { gfx_rect(canvas, 0, FOOT_Y - 12, PAGE_W, PAGE_H - FOOT_Y + 12, rgba(4, 9, 22, 196)); }
+
+static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
+{
+    if (!on) {
+        gfx_outline(canvas, x, y, 20, 20, 6, C_FAINT, 1.5f);
+        return;
+    }
+    gfx_round_rect(canvas, x, y, 20, 20, 6, locked ? C_FAINT : C_TEAL);
+    gfx_line(canvas, (float)x + 5, (float)y + 10.5f, (float)x + 8.5f, (float)y + 14, 2.4f, C_INK);
+    gfx_line(canvas, (float)x + 8.5f, (float)y + 14, (float)x + 15, (float)y + 6.5f, 2.4f, C_INK);
 }
 
 // ---- the list ----
 
-void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeMask mask, ProbeMask crashed, size_t cursor, const char *notice)
-{
-    frame_begin(canvas);
-    header(canvas, font, flavor, version, "ready", C_GREEN);
-    log_card(canvas);
+#define ROW_H 35
+#define LIST_X 40
+#define LIST_W 772
+#define SIDE_X 828
+#define SIDE_W 412
 
-    const int x0 = MARGIN + 22, pitch = 28;
-    int y = 106;
+void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, "Ready", C_TEAL, ProbeTab_Trials);
+    gfx_glass(canvas, LIST_X, TOP, LIST_W, (int)PROBE_TEST_COUNT * ROW_H + 24, 20, C_GLASS, C_EDGE);
+
+    const int gy = TOP + 12 + (int)(focus * ROW_H + 0.5f);
+    gfx_round_rect(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_FOCUS);
+    gfx_outline(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_TEAL, 2.0f);
+
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
-        if (i == cursor) gfx_round_rect(canvas, MARGIN + 10, y - 3, PAGE_W - 2 * MARGIN - 20, pitch - 2, 8, C_SELECT);
-        // the box
-        gfx_round_rect(canvas, x0, y + 3, 18, 18, 5, on ? (t->locked ? C_DIM : C_GREEN) : C_TRACK);
-        if (!on) gfx_round_rect(canvas, x0 + 2, y + 5, 14, 14, 4, C_CARD);
-        font_draw(font, canvas, x0 + 36, y + 2, t->id, 15, C_YELLOW, 0, true);
-        font_draw(font, canvas, x0 + 100, y + 2, t->title, 15, t->locked ? C_DIM : C_TEXT, 0, false);
-        if (probe_mask_has(crashed, i)) {
-            gfx_pill(canvas, PAGE_W - MARGIN - 130, y + 2, 98, 20, C_RED);
-            font_draw(font, canvas, PAGE_W - MARGIN - 120, y + 4, "fell last run", 13, rgba(20, 6, 6, 255), 0, true);
-        } else if (t->warning) {
-            gfx_pill(canvas, PAGE_W - MARGIN - 130, y + 2, 98, 20, C_ORANGE);
-            font_draw(font, canvas, PAGE_W - MARGIN - 118, y + 4, "acts", 13, rgba(20, 14, 6, 255), 0, true);
-        } else if (t->person) {
-            gfx_pill(canvas, PAGE_W - MARGIN - 130, y + 2, 98, 20, C_TRACK);
-            font_draw(font, canvas, PAGE_W - MARGIN - 120, y + 4, "needs you", 13, C_TEXT, 0, false);
+        const int y = TOP + 12 + (int)i * ROW_H;
+        checkbox(canvas, LIST_X + 28, y + 8, on, t->locked);
+        say(canvas, title, LIST_X + 62, y + 8, t->id, 15, on ? C_TEAL : C_FAINT);
+        const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
+        const uint32_t tag_color = probe_mask_has(crashed, i) ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
+        int room = LIST_W - 122 - 28;
+        if (tag) {
+            const int w = font_width(font, tag, 13) + 20;
+            chip(canvas, font, LIST_X + LIST_W - 24 - w, y + 7, tag, tag_color);
+            room -= w + 8;
         } else if (t->seconds) {
             char s[16];
-            snprintf(s, sizeof(s), "%us", (unsigned)t->seconds);
-            const int w = font_width(font, s, 13);
-            font_draw(font, canvas, PAGE_W - MARGIN - 32 - w, y + 4, s, 13, C_DIM, 0, false);
+            snprintf(s, sizeof(s), "%u s", (unsigned)t->seconds);
+            right(canvas, font, LIST_X + LIST_W - 30, y + 10, s, 13, C_FAINT);
+            room -= 44;
         }
-        y += pitch;
+        fit(canvas, font, LIST_X + 112, y + 8, room, t->title, 16, on ? C_TEXT : C_MUTED);
     }
-    y += 10;
-    if (cursor < PROBE_TEST_COUNT && PROBE_TESTS[cursor].warning)
-        y = wrapped(canvas, font, x0, y, PAGE_W - 2 * MARGIN - 60, PROBE_TESTS[cursor].warning, 14, C_ORANGE);
-    if (notice && *notice) y = wrapped(canvas, font, x0, y + 4, PAGE_W - 2 * MARGIN - 60, notice, 14, C_DIM);
 
-    footer_card(canvas);
+    if (cursor < PROBE_TEST_COUNT) {
+        const ProbeTestInfo *t = &PROBE_TESTS[cursor];
+        const int h = 330;
+        gfx_glass(canvas, SIDE_X, TOP, SIDE_W, h, 20, C_GLASS, C_EDGE);
+        say(canvas, title, SIDE_X + 24, TOP + 16, t->id, 38, t->warning ? C_AMBER : C_TEAL);
+        right(canvas, font, SIDE_X + SIDE_W - 24, TOP + 34, probe_mask_has(mask, cursor) ? "ticked" : "not ticked", 14, C_MUTED);
+        int y = wrapped(canvas, title, SIDE_X + 24, TOP + 70, SIDE_W - 48, t->title, 17, C_TEXT) + 8;
+        int cx = SIDE_X + 24;
+        cx += chip(canvas, font, cx, y, t->warning ? "acts on the console" : "read only", t->warning ? C_AMBER : C_TEAL) + 8;
+        if (t->locked) chip(canvas, font, cx, y, "always runs", C_MUTED);
+        else if (t->person) chip(canvas, font, cx, y, "needs you", C_BLUE);
+        y += 36;
+        if (probe_mask_has(crashed, cursor))
+            y = wrapped(canvas, font, SIDE_X + 24, y, SIDE_W - 48, "The last run stopped in this trial. Ticking it tries it again.", 13, C_CORAL);
+        if (t->warning) wrapped(canvas, font, SIDE_X + 24, y, SIDE_W - 48, t->warning, 13, C_AMBER);
+    }
+    if (notice && *notice) {
+        gfx_glass(canvas, SIDE_X, TOP + 346, SIDE_W, 96, 20, C_GLASS, C_EDGE);
+        gfx_round_rect(canvas, SIDE_X + 18, TOP + 366, 4, 56, 2, C_BLUE);
+        wrapped(canvas, font, SIDE_X + 34, TOP + 362, SIDE_W - 56, notice, 14, C_TEXT);
+    }
+
+    foot(canvas);
+    int x = 40;
+    hint(canvas, font, &x, FOOT_Y, "A", "tick");
+    hint(canvas, font, &x, FOOT_Y, "X", "defaults");
+    hint(canvas, font, &x, FOOT_Y, "Y", "every read");
+    hint(canvas, font, &x, FOOT_Y, "B", "quit");
+    hint(canvas, font, &x, FOOT_Y, "+", "run");
     char sel[96];
     snprintf(sel, sizeof(sel), "%u selected, about %u s", probe_mask_count(mask), probe_mask_seconds(mask));
-    font_draw(font, canvas, x0, 634, sel, 16, C_TEXT, 0, true);
-    int x = x0;
-    const int hy = 662;
-    hint(canvas, font, &x, hy, "Up Down", "move");
-    hint(canvas, font, &x, hy, "A", "tick");
-    hint(canvas, font, &x, hy, "X", "defaults");
-    hint(canvas, font, &x, hy, "Y", "every read");
-    hint(canvas, font, &x, hy, "L", "last report");
-    hint(canvas, font, &x, hy, "R", "about");
-    hint(canvas, font, &x, hy, "+", "run");
-    hint(canvas, font, &x, hy, "B", "quit");
+    right(canvas, title, PAGE_W - 40, FOOT_Y + 2, sel, 17, C_TEXT);
+}
+
+// A dialog in the middle, the screen behind it dimmed.
+static void dialog(Canvas *canvas, int x, int y, int w, int h, uint32_t edge)
+{
+    gfx_rect(canvas, 0, 0, PAGE_W, PAGE_H, rgba(3, 7, 18, 160));
+    gfx_glass(canvas, x, y, w, h, 24, C_GLASS_2, edge);
 }
 
 void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
 {
     if (!probe_test_acts(index)) return;
-    const int w = 780, h = 330, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
-    gfx_card(canvas, x - 6, y - 6, w + 12, h + 12, 16, rgba(8, 8, 9, 255), rgba(8, 8, 9, 255));
-    gfx_card(canvas, x, y, w, h, 12, C_CARD, C_ORANGE);
-    char title[160];
-    snprintf(title, sizeof(title), "%s  %s", PROBE_TESTS[index].id, PROBE_TESTS[index].title);
-    font_draw(font, canvas, x + 28, y + 24, "This one is not a read", 20, C_ORANGE, 0, true);
-    font_draw(font, canvas, x + 28, y + 58, title, 15, C_DIM, w - 56, false);
-    int ty = wrapped(canvas, font, x + 28, y + 100, w - 56, PROBE_TESTS[index].warning, 16, C_TEXT);
-    wrapped(canvas, font, x + 28, ty + 10, w - 56, "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_DIM);
-    int hx = x + 28;
-    hint(canvas, font, &hx, y + h - 46, "A", "tick it for this run");
-    hint(canvas, font, &hx, y + h - 46, "B", "leave it unticked");
+    Font *title = title_font(font);
+    const int w = 780, h = 340, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+    dialog(canvas, x, y, w, h, C_AMBER);
+    say(canvas, title, x + 32, y + 24, "This one is not a read", 24, C_AMBER);
+    char what[160];
+    snprintf(what, sizeof(what), "%s  %s", PROBE_TESTS[index].id, PROBE_TESTS[index].title);
+    fit(canvas, font, x + 32, y + 64, w - 64, what, 15, C_MUTED);
+    const int ty = wrapped(canvas, font, x + 32, y + 102, w - 64, PROBE_TESTS[index].warning, 16, C_TEXT);
+    wrapped(canvas, font, x + 32, ty + 10, w - 64, "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
+    int hx = x + 32;
+    hint(canvas, font, &hx, y + h - 48, "A", "tick it for this run");
+    hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");
+}
+
+// ---- journal lines, shared by the run and the journal ----
+
+static uint32_t level_color(char level)
+{
+    switch (level) {
+    case 'E': return C_CORAL;
+    case 'W': return C_AMBER;
+    case 'D': return C_BLUE;
+    case 'V': return C_VIOLET;
+    default:  return C_TEAL;
+    }
+}
+
+// The time, the level's letter in its colour, the module, then the text: red for
+// an error, amber for a warning, quieter for Debug and Verbose.
+static void record(Canvas *canvas, Font *font, int x, int y, int width, const char *time, char level, const char *module, const char *text)
+{
+    say(canvas, font, x, y, time, 13, C_FAINT);
+    const char letter[2] = {level, '\0'};
+    say(canvas, font, x + 100, y, letter, 13, level_color(level));
+    fit(canvas, font, x + 120, y, 56, module, 13, C_MUTED);
+    const uint32_t color = level == 'E' ? C_CORAL : level == 'W' ? C_AMBER : level == 'D' ? C_MUTED : level == 'V' ? C_FAINT : C_TEXT;
+    fit(canvas, font, x + 184, y, width - 184, text, 14, color);
 }
 
 // ---- a run ----
@@ -199,86 +321,161 @@ unsigned probe_view_percent(const ProbeRun *run)
     return total ? done * 100u / total : 0;
 }
 
-static uint32_t line_color(char level, const char *text, bool *bold)
-{
-    *bold = false;
-    if (level == 'E') return C_RED;
-    if (level == 'W') return C_ORANGE;
-    if (!strncmp(text, "begin ", 6)) {
-        *bold = true;
-        return C_YELLOW;
-    }
-    if (strstr(text, "verdict") || !strncmp(text, "done ", 5)) {
-        *bold = true;
-        return C_GREEN;
-    }
-    if (level == 'D' || level == 'V') return C_DIM;
-    return C_TEXT;
-}
-
 void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeRun *run, bool finished)
 {
+    Font *title = title_font(font);
     frame_begin(canvas);
     const ProbeRunStatus worst = probe_run_worst(run);
-    header(canvas, font, flavor, version, finished ? "finished" : "running", finished ? (worst == ProbeRun_Fail ? C_RED : C_GREEN) : C_YELLOW);
-    log_card(canvas);
+    const uint32_t tone = !finished ? C_BLUE : worst == ProbeRun_Fail ? C_CORAL : worst == ProbeRun_Warn ? C_AMBER : C_TEAL;
+    header(canvas, font, flavor, version, finished ? "Finished" : "Running", tone, -1);
+    gfx_glass(canvas, 40, TOP, PAGE_W - 80, 446, 20, C_GLASS, C_EDGE);
 
-    const int x0 = MARGIN + 22, pitch = 20, lines = 24;
+    const int pitch = 18, lines = PROBE_TAIL_LINES;
     const unsigned shown = run->tail_total < (unsigned)lines ? run->tail_total : (unsigned)lines;
-    int y = 104;
+    int y = TOP + 8;
     for (unsigned k = 0; k < shown; k++) {
         const unsigned at = (run->tail_total - shown + k) % PROBE_TAIL_LINES;
-        char ts[16];
-        const unsigned s = run->tail_ms[at] / 1000u;
-        snprintf(ts, sizeof(ts), "%02u:%02u.%01u", s / 60u, s % 60u, (run->tail_ms[at] % 1000u) / 100u);
-        font_draw(font, canvas, x0, y, ts, 14, C_DIM, 0, false);
-        bool bold;
-        const uint32_t color = line_color(run->tail_level[at], run->tail[at], &bold);
-        font_draw(font, canvas, x0 + 74, y, run->tail[at], 14, color, PAGE_W - 2 * MARGIN - 74 - 44, bold);
+        record(canvas, font, 62, y, PAGE_W - 124, run->tail_time[at], run->tail_level[at], run->tail_module[at], run->tail[at]);
         y += pitch;
     }
 
-    footer_card(canvas);
-    char msg[160];
+    const int cy = 562;
+    gfx_glass(canvas, 40, cy, PAGE_W - 80, 86, 20, C_GLASS, C_EDGE);
+    char msg[200];
     if (finished) {
         unsigned e = 0, w = 0;
         for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
             e += run->errors[i];
             w += run->warnings[i];
         }
-        snprintf(msg, sizeof(msg), "Finished: %s  (%u errors, %u warnings). Report and log are on the SD card.", probe_run_status_name(worst), e, w);
-    } else if (run->current < PROBE_TEST_COUNT) {
-        snprintf(msg, sizeof(msg), "%s  %s", PROBE_TESTS[run->current].id, PROBE_TESTS[run->current].title);
+        say(canvas, title, 64, cy + 14, worst == ProbeRun_Fail ? "Finished, with errors" : worst == ProbeRun_Warn ? "Finished, with refusals" : "Finished, all good", 24, tone);
+        snprintf(msg, sizeof(msg), "%u errors, %u warnings. The report and the log are on the SD card.", e, w);
+        say(canvas, font, 64, cy + 52, msg, 14, C_MUTED);
     } else {
-        snprintf(msg, sizeof(msg), "Starting...");
+        if (run->current < PROBE_TEST_COUNT) snprintf(msg, sizeof(msg), "%s  %s", PROBE_TESTS[run->current].id, PROBE_TESTS[run->current].title);
+        else snprintf(msg, sizeof(msg), "Starting...");
+        fit(canvas, title, 64, cy + 16, PAGE_W - 280, msg, 19, C_TEXT);
+        const unsigned pct = probe_view_percent(run);
+        char p[16];
+        snprintf(p, sizeof(p), "%u%%", pct);
+        right(canvas, title, PAGE_W - 64, cy + 12, p, 24, C_TEXT);
+        const int bw = PAGE_W - 128;
+        gfx_round_rect(canvas, 64, cy + 56, bw, 10, 5, C_TRACK);
+        if (pct) gfx_brand_pill(canvas, 64, cy + 56, bw * (int)pct / 100 < 10 ? 10 : bw * (int)pct / 100, 10, bw);
     }
-    font_draw(font, canvas, x0, 632, msg, 16, C_TEXT, PAGE_W - 2 * MARGIN - 200, true);
-    const unsigned pct = finished ? 100u : probe_view_percent(run);
-    char p[16];
-    snprintf(p, sizeof(p), "%u%%", pct);
-    const int pw = font_width(font, p, 14);
-    font_draw(font, canvas, PAGE_W - MARGIN - 22 - pw, 633, p, 14, finished && worst != ProbeRun_Fail ? C_GREEN : C_DIM, 0, false);
+    foot(canvas);
+    int hx = 40;
     if (finished) {
-        int hx = x0;
-        hint(canvas, font, &hx, 662, "A", "back to the list");
-        hint(canvas, font, &hx, 662, "+", "quit");
-        return;
+        hint(canvas, font, &hx, FOOT_Y, "A", "back to the list");
+        hint(canvas, font, &hx, FOOT_Y, "R", "journal");
+        hint(canvas, font, &hx, FOOT_Y, "+", "quit");
+    } else if (run->current < PROBE_TEST_COUNT && PROBE_TESTS[run->current].person) {
+        hint(canvas, font, &hx, FOOT_Y, "B", "skip this trial");
     }
-    const int bx = x0, bw = PAGE_W - 2 * MARGIN - 44;
-    gfx_pill(canvas, bx, 666, bw, 10, C_TRACK);
-    if (pct) gfx_pill(canvas, bx, 666, bw * (int)pct / 100 < 10 ? 10 : bw * (int)pct / 100, 10, C_GREEN);
+}
+
+// ---- the journal ----
+
+static const char *const LEVEL_NAMES[] = {"Error", "Warning", "Info", "Debug", "Verbose"};
+
+static void column_row(Canvas *canvas, Font *font, Font *title, int y, int h, const char *key, const char *label, const char *value, bool held)
+{
+    if (held) {
+        gfx_round_rect(canvas, 966, y, 264, h, 12, C_FOCUS);
+        gfx_outline(canvas, 966, y, 264, h, 12, C_TEAL, 2.0f);
+    }
+    if (value) {
+        say(canvas, font, 980, y + 7, label, 13, C_MUTED);
+        fit(canvas, title, 980, y + 25, 200, value, 18, C_TEXT);
+    } else {
+        say(canvas, font, 980, y + (h - 20) / 2, label, 16, C_TEXT);
+    }
+    if (key) keycap(canvas, font, 1186, y + (h - 26) / 2, 32, key);
+}
+
+void probe_view_journal(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeJournal *journal, const char *source, size_t first, size_t cursor, int column)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, "Ready", C_TEAL, ProbeTab_Journal);
+    gfx_glass(canvas, 40, TOP, 900, 544, 20, C_GLASS, C_EDGE);
+    for (size_t row = 0; row < PROBE_VIEW_JOURNAL_ROWS && first + row < journal->shown_count; row++) {
+        const ProbeJournalLine *l = &journal->lines[journal->shown[first + row]];
+        const int y = TOP + 8 + (int)row * 24;
+        if (first + row == cursor) {
+            gfx_round_rect(canvas, 48, y, 884, 24, 8, C_FOCUS);
+            if (column < 0) gfx_outline(canvas, 48, y, 884, 24, 8, C_TEAL, 1.5f);
+        }
+        record(canvas, font, 62, y + 3, 862, l->time, bl_log_level_char(l->level), l->module, l->text);
+    }
+    if (!journal->shown_count)
+        say(canvas, font, 62, TOP + 24, journal->count ? "No line of this kind." : "Nothing is logged yet: run the probe once.", 16, C_MUTED);
+
+    gfx_glass(canvas, 956, TOP, 284, 544, 20, C_GLASS, C_EDGE);
+    column_row(canvas, font, title, TOP + 12, 54, NULL, "Run", source, column == ProbeColumn_Run);
+    column_row(canvas, font, title, TOP + 72, 54, "ZL", "Level shown", LEVEL_NAMES[journal->max_level], column == ProbeColumn_Level);
+    column_row(canvas, font, title, TOP + 132, 54, "ZR", "Module", *journal->module ? journal->module : "All", column == ProbeColumn_Module);
+    column_row(canvas, font, title, TOP + 196, 40, NULL, "Next error", NULL, column == ProbeColumn_NextError);
+    column_row(canvas, font, title, TOP + 240, 40, NULL, "Go to the last line", NULL, column == ProbeColumn_LastLine);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%u of %u lines", (unsigned)journal->shown_count, (unsigned)journal->count);
+    say(canvas, font, 980, TOP + 440, buf, 14, C_MUTED);
+    snprintf(buf, sizeof(buf), "%u error%s", (unsigned)journal->errors, journal->errors == 1 ? "" : "s");
+    say(canvas, title, 980, TOP + 468, buf, 18, journal->errors ? C_CORAL : C_TEXT);
+    snprintf(buf, sizeof(buf), "%u warning%s", (unsigned)journal->warnings, journal->warnings == 1 ? "" : "s");
+    say(canvas, title, 980, TOP + 496, buf, 18, journal->warnings ? C_AMBER : C_TEXT);
+    foot(canvas);
+    int x = 40;
+    hint(canvas, font, &x, FOOT_Y, "A", column < 0 ? "open the line" : "choose");
+    hint(canvas, font, &x, FOOT_Y, "X", "read again");
+    hint(canvas, font, &x, FOOT_Y, "Left Right", "lines or column");
+    hint(canvas, font, &x, FOOT_Y, "B", "back");
+}
+
+void probe_view_picker(Canvas *canvas, Font *font, const char *title_text, const char *const *options, size_t count, size_t cursor)
+{
+    Font *title = title_font(font);
+    const size_t rows = count < 12 ? count : 12;
+    const size_t first = cursor >= rows ? cursor - rows + 1 : 0;
+    const int w = 440, h = 118 + (int)rows * 36, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+    dialog(canvas, x, y, w, h, C_EDGE);
+    say(canvas, title, x + 28, y + 18, title_text, 22, C_TEXT);
+    for (size_t i = 0; i < rows; i++) {
+        const int ry = y + 56 + (int)i * 36;
+        if (first + i == cursor) {
+            gfx_round_rect(canvas, x + 16, ry, w - 32, 34, 12, C_FOCUS);
+            gfx_outline(canvas, x + 16, ry, w - 32, 34, 12, C_TEAL, 2.0f);
+        }
+        say(canvas, font, x + 34, ry + 7, options[first + i], 16, C_TEXT);
+    }
+    int hx = x + 28;
+    hint(canvas, font, &hx, y + h - 46, "A", "choose");
+    hint(canvas, font, &hx, y + h - 46, "B", "cancel");
+}
+
+void probe_view_line(Canvas *canvas, Font *font, const ProbeJournalLine *line)
+{
+    Font *title = title_font(font);
+    const int w = 900, h = 400, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+    dialog(canvas, x, y, w, h, C_EDGE);
+    char head[80];
+    snprintf(head, sizeof(head), "%s  ·  %s  ·  %s", line->time[0] ? line->time : "--:--:--", LEVEL_NAMES[line->level], line->module[0] ? line->module : "-");
+    say(canvas, title, x + 32, y + 24, head, 18, level_color(bl_log_level_char(line->level)));
+    wrapped(canvas, font, x + 32, y + 68, w - 64, line->text, 17, C_TEXT);
+    int hx = x + 32;
+    hint(canvas, font, &hx, y + h - 46, "B", "close");
 }
 
 // ---- a text file ----
 
-size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const char *version, const char *title, const char *text, size_t first)
+size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeTab tab, const char *text, size_t first)
 {
     frame_begin(canvas);
-    header(canvas, font, flavor, version, title ? title : "report", C_DIM);
-    log_card(canvas);
+    header(canvas, font, flavor, version, tab == ProbeTab_About ? "About" : "Last run", C_BLUE, tab);
+    gfx_glass(canvas, 40, TOP, PAGE_W - 80, 544, 20, C_GLASS_2, C_EDGE);
     size_t total = 0, row = 0;
-    const int x0 = MARGIN + 22, pitch = 19;
-    int y = 104;
+    const int x0 = 66, pitch = 20;
+    int y = TOP + 12;
     for (const char *p = text ? text : ""; *p; total++) {
         const char *end = strchr(p, '\n');
         const size_t n = end ? (size_t)(end - p) : strlen(p);
@@ -287,19 +484,19 @@ size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const cha
             const size_t k = n < sizeof(line) - 1 ? n : sizeof(line) - 1;
             memcpy(line, p, k);
             line[k] = '\0';
-            if (k) font_draw(font, canvas, x0, y, line, 14, strncmp(line, "Overall", 7) == 0 ? C_YELLOW : C_TEXT, PAGE_W - 2 * MARGIN - 44, false);
+            if (k) fit(canvas, font, x0, y, PAGE_W - 132, line, 14, strncmp(line, "Overall", 7) == 0 ? C_AMBER : C_TEXT);
             y += pitch;
             row++;
         }
         p += n + (end ? 1 : 0);
     }
-    if (!total) font_draw(font, canvas, x0, 104, "There is no report on the SD card yet: run the probe once.", 15, C_DIM, 0, false);
-    footer_card(canvas);
+    if (!total) say(canvas, font, x0, TOP + 24, "There is no report on the SD card yet: run the probe once.", 16, C_MUTED);
+    foot(canvas);
+    int x = 40;
+    hint(canvas, font, &x, FOOT_Y, "Up Down", "scroll");
+    hint(canvas, font, &x, FOOT_Y, "B", "back");
     char pos[64];
     snprintf(pos, sizeof(pos), "lines %u-%u of %u", (unsigned)(total ? first + 1 : 0), (unsigned)(first + row), (unsigned)total);
-    font_draw(font, canvas, x0, 634, pos, 16, C_TEXT, 0, true);
-    int x = x0;
-    hint(canvas, font, &x, 662, "Up Down", "scroll");
-    hint(canvas, font, &x, 662, "B", "back");
+    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, pos, 14, C_TEXT);
     return total;
 }

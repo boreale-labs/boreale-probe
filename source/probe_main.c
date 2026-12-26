@@ -32,6 +32,7 @@
 #include "probe_ldn.h"
 #include "probe_menu.h"
 #include "probe_text.h"
+#include "probe_scene.h"
 #include "probe_view.h"
 
 #ifndef PROBE_VERSION
@@ -98,6 +99,24 @@ static u64 now_ms(void)
     return armTicksToNs(armGetSystemTick() - s_t0) / 1000000ULL;
 }
 
+// The log's clock: the local time of day when the run began, then the ticks, so
+// it never jumps back during a run.
+static u64 s_day_base;
+
+static uint64_t day_ms(void)
+{
+    return (s_day_base + now_ms()) % 86400000ULL;
+}
+
+static void day_start(void)
+{
+    const time_t t = time(NULL);
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    localtime_r(&t, &tm);
+    s_day_base = (u64)(tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec) * 1000ULL;
+}
+
 // ---- the display ----
 
 typedef struct {
@@ -105,20 +124,35 @@ typedef struct {
     u32         width, height;
 } Display;
 
-typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Text } Scene;
+typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line } Scene;
 
 static Display s_display;
 static Font    s_font;
+static Font    s_title_font;   // Sora, then the console's face for what it lacks
 static struct {
     Scene       scene;
     ProbeMask   mask;
     size_t      cursor;
     const char *notice;
     const char *text;    // Scene_Text: the last report, or the about page
-    const char *title;   // its title in the header
+    ProbeTab    tab;     // Scene_Text: the report or the about page
     size_t      first;   // its first visible line
     size_t      lines;
+    float       focus;   // where the list's highlight stands, in rows
 } s_view;
+
+// The journal screen: a run's log read back from the card.
+#define JOURNAL_BYTES (256u * 1024u)
+static struct {
+    ProbeJournal log;
+    char         text[JOURNAL_BYTES + 1];
+    int          previous;   // 0: the last run, 1: the one before
+    size_t       first, cursor;
+    int          column;     // the column row held, -1 for the lines
+    const char  *pick_title;
+    const char  *pick_options[PROBE_JOURNAL_MODULES + 1];
+    size_t       pick_count, pick_cursor;
+} s_journal;
 
 static bool try_display(u32 width, u32 height)
 {
@@ -165,6 +199,12 @@ static bool start_font(void)
         plExit();
         return false;
     }
+    size_t size = 0;
+    const void *display = probe_scene_font(&size);
+    memset(&s_title_font, 0, sizeof(s_title_font));
+    font_add_face(&s_title_font, display, size);
+    if (data.address && data.size) font_add_face(&s_title_font, data.address, data.size);
+    probe_view_display_font(&s_title_font);
     return true;
 }
 
@@ -179,11 +219,21 @@ static void present(bool finished)
     Canvas canvas = {pixels, (int)s_display.width, (int)s_display.height, (int)(stride / sizeof(u32))};
     switch (s_view.scene) {
     case Scene_Text:
-        s_view.lines = probe_view_text(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.title ? s_view.title : "last report", s_view.text, s_view.first);
+        s_view.lines = probe_view_text(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.tab, s_view.text, s_view.first);
+        break;
+    case Scene_Journal:
+    case Scene_Picker:
+    case Scene_Line:
+        probe_view_journal(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_journal.log, s_journal.previous ? "The one before" : "Last run",
+                           s_journal.first, s_journal.cursor, s_journal.column);
+        if (s_view.scene == Scene_Picker)
+            probe_view_picker(&canvas, &s_font, s_journal.pick_title, s_journal.pick_options, s_journal.pick_count, s_journal.pick_cursor);
+        if (s_view.scene == Scene_Line && s_journal.cursor < s_journal.log.shown_count)
+            probe_view_line(&canvas, &s_font, &s_journal.log.lines[s_journal.log.shown[s_journal.cursor]]);
         break;
     case Scene_Menu:
     case Scene_Confirm:
-        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.mask, s_state.crashed, s_view.cursor, s_view.notice);
+        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.mask, s_state.crashed, s_view.cursor, s_view.focus, s_view.notice);
         if (s_view.scene == Scene_Confirm) probe_view_confirm(&canvas, &s_font, s_view.cursor);
         break;
     default:
@@ -1270,14 +1320,18 @@ static const TestFn TEST_FNS[] = {
 static void run_selected(ProbeMask mask)
 {
     sd_log_open();
-    probe_log_init(&s_log, sd_write, &s_sd, now_ms);
-    s_t0 = armGetSystemTick();   // the log's clock starts with the run, not with the screen
+    s_t0 = armGetSystemTick();   // the run's clock starts with the run, not with the screen
+    day_start();
+    probe_log_init(&s_log, sd_write, &s_sd, day_ms);
     probe_run_init(&s_run, mask);
     build_context();
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");
     if (!s_sd.file_open) probe_logl(&s_log, ProbeLevel_Warning, "the SD log could not be opened (%s)", LOG_PATH);
+    probe_logl(&s_log, ProbeLevel_Debug, "mask=0x%06x conf found=%d schema=%u may_write=%d ui_mode=%d", (unsigned)mask, s_conf.found,
+               (unsigned)s_conf.schema, s_conf.may_write, (int)s_conf.ui);
+    if (s_screen) probe_logl(&s_log, ProbeLevel_Debug, "screen %ux%u", (unsigned)s_display.width, (unsigned)s_display.height);
     draw_run(false);
 
     // Ticking a trial that fell last time is trying it again.
@@ -1294,6 +1348,7 @@ static void run_selected(ProbeMask mask)
     for (size_t i = 0; i < n && i < PROBE_TEST_COUNT && !s_closing; i++) {
         if (!probe_mask_has(mask, i)) continue;
         s_skip = false;
+        probe_log_module(&s_log, PROBE_TESTS[i].id);
         probe_run_begin(&s_run, i, &s_log);
         draw_run(false);
         s_state.current = i;
@@ -1302,6 +1357,9 @@ static void run_selected(ProbeMask mask)
         const u64 t = now_ms();
         TEST_FNS[i]();
         probe_run_end(&s_run, i, &s_log, s_skip, (uint32_t)(now_ms() - t));
+        probe_logl(&s_log, ProbeLevel_Debug, "%s in %u ms, %u errors, %u warnings", probe_run_status_name(s_run.status[i]), (unsigned)s_run.ms[i],
+                   s_run.errors[i], s_run.warnings[i]);
+        probe_log_module(&s_log, NULL);
         s_state.done |= (ProbeMask)1u << i;
         s_state.current = PROBE_TEST_COUNT;
         s_state.step[0] = '\0';
@@ -1317,6 +1375,7 @@ static void run_selected(ProbeMask mask)
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off)
         probe_services_table(svc, sizeof(svc), s_services, PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64);
     const size_t rn = probe_report(report, sizeof(report), PROBE_FLAVOR, PROBE_VERSION, s_context, svc, &s_run, s_log.lines);
+    probe_logl(&s_log, ProbeLevel_Verbose, "report %u bytes", (unsigned)rn);
     if (!sd_write_text(REPORT_PATH, report, rn)) probe_logl(&s_log, ProbeLevel_Warning, "the report could not be written (%s)", REPORT_PATH);
     {   // a copy that keeps its place when the next run takes the newest one's
         char stamp[24], path[160];
@@ -1332,73 +1391,251 @@ static void run_selected(ProbeMask mask)
     draw_run(true);
 }
 
-typedef enum { PKey_None, PKey_Up, PKey_Down, PKey_A, PKey_B, PKey_X, PKey_Y, PKey_L, PKey_R, PKey_Plus } PKey;
+typedef enum {
+    PKey_None, PKey_Up, PKey_Down, PKey_Left, PKey_Right, PKey_A, PKey_B, PKey_X, PKey_Y, PKey_L, PKey_R, PKey_ZL, PKey_ZR, PKey_Plus
+} PKey;
 
-// Waits for a press; PKey_B when the system asks the program to close.
+#define REPEAT_AFTER_MS 350
+#define REPEAT_EVERY_MS 60
+
+// Waits for a press, Up and Down repeating while held; PKey_B when the system
+// asks the program to close.
 static PKey wait_key(void)
 {
+    static u64 next_repeat;
     for (;;) {
         if (!appletMainLoop()) {
             s_closing = true;
             return PKey_B;
         }
         padUpdate(&s_pad);
-        const u64 d = padGetButtonsDown(&s_pad);
+        u64 d = padGetButtonsDown(&s_pad);
+        const u64 held = padGetButtons(&s_pad) & (HidNpadButton_Up | HidNpadButton_StickLUp | HidNpadButton_Down | HidNpadButton_StickLDown);
+        const u64 now = now_ms();
+        if (d & (HidNpadButton_Up | HidNpadButton_StickLUp | HidNpadButton_Down | HidNpadButton_StickLDown)) next_repeat = now + REPEAT_AFTER_MS;
+        else if (held && now >= next_repeat) {
+            d |= held;
+            next_repeat = now + REPEAT_EVERY_MS;
+        }
         if (d & (HidNpadButton_Up | HidNpadButton_StickLUp)) return PKey_Up;
         if (d & (HidNpadButton_Down | HidNpadButton_StickLDown)) return PKey_Down;
+        if (d & (HidNpadButton_Left | HidNpadButton_StickLLeft)) return PKey_Left;
+        if (d & (HidNpadButton_Right | HidNpadButton_StickLRight)) return PKey_Right;
         if (d & HidNpadButton_A) return PKey_A;
         if (d & (HidNpadButton_B | HidNpadButton_Minus)) return PKey_B;
         if (d & HidNpadButton_X) return PKey_X;
         if (d & HidNpadButton_Y) return PKey_Y;
         if (d & HidNpadButton_L) return PKey_L;
         if (d & HidNpadButton_R) return PKey_R;
+        if (d & HidNpadButton_ZL) return PKey_ZL;
+        if (d & HidNpadButton_ZR) return PKey_ZR;
         if (d & HidNpadButton_Plus) return PKey_Plus;
         svcSleepThread(16ULL * 1000000ULL);
     }
 }
 
-// Scrolls the text in s_view until the person leaves it.
-static void view_scroll(void)
+// L and R go round the tabs, as in the apps.
+static ProbeTab tab_beside(ProbeTab tab, PKey key)
 {
+    return (ProbeTab)(((int)tab + (key == PKey_R ? 1 : ProbeTab_Count - 1)) % ProbeTab_Count);
+}
+
+// ---- the journal ----
+
+// The end of a run's log, from a whole line.
+static void journal_read(void)
+{
+    const char *path = s_journal.previous ? LOG_PREVIOUS : LOG_PATH;
+    size_t got = 0;
+    bool cut = false;
+    FsFile f;
+    if (s_sd.fs_open && R_SUCCEEDED(fsFsOpenFile(&s_sd.fs, path, FsOpenMode_Read, &f))) {
+        s64 size = 0;
+        if (R_SUCCEEDED(fsFileGetSize(&f, &size)) && size > 0) {
+            const s64 from = size > (s64)JOURNAL_BYTES ? size - (s64)JOURNAL_BYTES : 0;
+            u64 read = 0;
+            if (R_SUCCEEDED(fsFileRead(&f, from, s_journal.text, JOURNAL_BYTES, FsReadOption_None, &read))) got = (size_t)read;
+            cut = from > 0;
+        }
+        fsFileClose(&f);
+    }
+    s_journal.text[got] = '\0';
+    char *start = s_journal.text;
+    if (cut && (start = strchr(s_journal.text, '\n'))) start++;
+    probe_journal_load(&s_journal.log, start);
+}
+
+static void journal_to(size_t row)
+{
+    const size_t n = s_journal.log.shown_count;
+    s_journal.cursor = n && row < n ? row : n ? n - 1 : 0;
+    if (s_journal.cursor < s_journal.first) s_journal.first = s_journal.cursor;
+    if (s_journal.cursor >= s_journal.first + PROBE_VIEW_JOURNAL_ROWS) s_journal.first = s_journal.cursor + 1 - PROBE_VIEW_JOURNAL_ROWS;
+    if (s_journal.first + PROBE_VIEW_JOURNAL_ROWS > n) s_journal.first = n > PROBE_VIEW_JOURNAL_ROWS ? n - PROBE_VIEW_JOURNAL_ROWS : 0;
+}
+
+static void journal_last(void) { journal_to(s_journal.log.shown_count); }
+
+// A choice over the journal: the index, or -1.
+static int journal_pick(const char *title, size_t count, size_t cursor)
+{
+    s_journal.pick_title  = title;
+    s_journal.pick_count  = count;
+    s_journal.pick_cursor = cursor < count ? cursor : 0;
+    for (;;) {
+        s_view.scene = Scene_Picker;
+        present(false);
+        const PKey k = wait_key();
+        if (k == PKey_Up) s_journal.pick_cursor = (s_journal.pick_cursor + count - 1) % count;
+        else if (k == PKey_Down) s_journal.pick_cursor = (s_journal.pick_cursor + 1) % count;
+        else if (k == PKey_A) return (int)s_journal.pick_cursor;
+        else if (k == PKey_B || s_closing) return -1;
+    }
+}
+
+static void journal_level(void)
+{
+    static const char *const NAMES[] = {"Error", "Warning", "Info", "Debug", "Verbose"};
+    for (int i = 0; i < 5; i++) s_journal.pick_options[i] = NAMES[i];
+    const int i = journal_pick("Level shown", 5, (size_t)s_journal.log.max_level);
+    if (i < 0) return;
+    probe_journal_filter(&s_journal.log, (BlLogLevel)i, s_journal.log.module);
+    journal_last();
+}
+
+static void journal_module(void)
+{
+    s_journal.pick_options[0] = "All";
+    size_t at = 0;
+    for (size_t i = 0; i < s_journal.log.module_count; i++) {
+        s_journal.pick_options[i + 1] = s_journal.log.modules[i];
+        if (!strcmp(s_journal.log.modules[i], s_journal.log.module)) at = i + 1;
+    }
+    const int i = journal_pick("Module", s_journal.log.module_count + 1, at);
+    if (i < 0) return;
+    char module[BL_LOG_MODULE_MAX];
+    snprintf(module, sizeof(module), "%s", i ? s_journal.log.modules[i - 1] : "");
+    probe_journal_filter(&s_journal.log, s_journal.log.max_level, module);
+    journal_last();
+}
+
+static void journal_next_error(void)
+{
+    const long at = probe_journal_next_error(&s_journal.log, s_journal.cursor);
+    if (at >= 0) journal_to((size_t)at);
+}
+
+// Returns the tab to go to; ProbeTab_Trials for B.
+static ProbeTab view_journal(void)
+{
+    static bool started;
+    if (!started) {
+        probe_journal_init(&s_journal.log);
+        started = true;
+    }
+    s_journal.previous = 0;
+    s_journal.column   = -1;
+    journal_read();
+    journal_last();
+    for (;;) {
+        s_view.scene = Scene_Journal;
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing || k == PKey_B) return ProbeTab_Trials;
+        const bool column = s_journal.column >= 0;
+        switch (k) {
+        case PKey_L:
+        case PKey_R:     return tab_beside(ProbeTab_Journal, k);
+        case PKey_Left:  s_journal.column = -1; break;
+        case PKey_Right: if (!column) s_journal.column = ProbeColumn_Run; break;
+        case PKey_Up:
+            if (column) s_journal.column = (s_journal.column + ProbeColumn_Count - 1) % ProbeColumn_Count;
+            else if (s_journal.cursor) journal_to(s_journal.cursor - 1);
+            break;
+        case PKey_Down:
+            if (column) s_journal.column = (s_journal.column + 1) % ProbeColumn_Count;
+            else journal_to(s_journal.cursor + 1);
+            break;
+        case PKey_ZL:    journal_level(); break;
+        case PKey_ZR:    journal_module(); break;
+        case PKey_X:     journal_read(); journal_last(); break;
+        case PKey_A:
+            if (!column) {
+                if (s_journal.cursor >= s_journal.log.shown_count) break;
+                s_view.scene = Scene_Line;
+                present(false);
+                for (PKey c = wait_key(); c != PKey_A && c != PKey_B && !s_closing; c = wait_key()) {}
+            } else if (s_journal.column == ProbeColumn_Run) {
+                s_journal.previous = !s_journal.previous;
+                journal_read();
+                journal_last();
+            } else if (s_journal.column == ProbeColumn_Level) journal_level();
+            else if (s_journal.column == ProbeColumn_Module) journal_module();
+            else if (s_journal.column == ProbeColumn_NextError) journal_next_error();
+            else journal_last();
+            break;
+        default:         break;
+        }
+    }
+}
+
+// ---- the report and the about page ----
+
+// Scrolls a text tab until the person leaves it.
+static ProbeTab view_scroll(ProbeTab tab, const char *text)
+{
+    s_view.tab   = tab;
+    s_view.text  = text;
+    s_view.first = 0;
+    s_view.scene = Scene_Text;
     for (;;) {
         present(false);
         const PKey k = wait_key();
+        if (s_closing || k == PKey_B) return ProbeTab_Trials;
+        if (k == PKey_L || k == PKey_R) return tab_beside(tab, k);
         if (k == PKey_Up && s_view.first) s_view.first--;
         else if (k == PKey_Down && s_view.first + PROBE_VIEW_TEXT_ROWS < s_view.lines) s_view.first++;
-        else if (k == PKey_B || k == PKey_A || s_closing) break;
     }
-    s_view.scene = Scene_Menu;
-    s_view.text  = NULL;
-    s_view.title = NULL;
 }
 
 // The newest report, and where the last run stopped, read on the console.
-static void view_report(void)
+static ProbeTab view_report(void)
 {
     static char text[6144 + 640];
     size_t n = sd_read_text(REPORT_PATH, text, 6144);
     char run[640];
     const size_t rn = probe_state_format(&s_state, run, sizeof(run));
-    if (rn && n + rn + 32 < sizeof(text)) {
-        n += (size_t)snprintf(text + n, sizeof(text) - n, "\n\nprobe.run (where the last run stood):\n%s", run);
-    }
-    s_view.text  = text;
-    s_view.title = "last report";
-    s_view.first = 0;
-    s_view.scene = Scene_Text;
-    view_scroll();
+    if (rn && n + rn + 40 < sizeof(text)) n += (size_t)snprintf(text + n, sizeof(text) - n, "\n\nprobe.run (where the last run stood):\n%s", run);
+    return view_scroll(ProbeTab_Report, text);
 }
 
 // The standard facts of a homebrew: name, version, author, licence, source, credits.
-static void view_about(void)
+static ProbeTab view_about(void)
 {
     static char text[2048];
     probe_about_text(text, sizeof(text), PROBE_FLAVOR, PROBE_VERSION);
-    s_view.text  = text;
-    s_view.title = "about";
-    s_view.first = 0;
-    s_view.scene = Scene_Text;
-    view_scroll();
+    return view_scroll(ProbeTab_About, text);
+}
+
+// The other tabs, until the person comes back to the trials.
+static void tabs(ProbeTab tab)
+{
+    while (tab != ProbeTab_Trials && !s_closing)
+        tab = tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() : view_about();
+}
+
+// The highlight glides to the cursor's row.
+static void glide(void)
+{
+    const float from = s_view.focus, to = (float)s_view.cursor;
+    s_view.scene = Scene_Menu;
+    if (from - to <= 1.0f && to - from <= 1.0f)
+        for (int i = 1; i < 5; i++) {
+            const float t = 1.0f - (float)i / 5.0f;
+            s_view.focus = to + (from - to) * t * t;
+            present(false);
+        }
+    s_view.focus = to;
 }
 
 // The list. Returns the mask to run, or 0 to leave.
@@ -1406,26 +1643,30 @@ static ProbeMask menu(const char *notice, ProbeMask start)
 {
     s_view.mask   = start;
     s_view.cursor = 0;
+    s_view.focus  = 0.0f;
     s_view.notice = notice;
     for (;;) {
         s_view.scene = Scene_Menu;
         present(false);
-        switch (wait_key()) {
-        case PKey_Up:   s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1; break;
-        case PKey_Down: s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0; break;
+        const PKey k = wait_key();
+        switch (k) {
+        case PKey_Up:   s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1; glide(); break;
+        case PKey_Down: s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0; glide(); break;
         case PKey_X:    s_view.mask = probe_mask_defaults(); break;
         case PKey_Y:    s_view.mask = (s_view.mask & probe_mask_reads()) == probe_mask_reads() ? probe_mask_defaults() : probe_mask_reads(); break;
         case PKey_A:
             if (probe_test_acts(s_view.cursor) && !probe_mask_has(s_view.mask, s_view.cursor)) {
                 s_view.scene = Scene_Confirm;   // a trial that acts is ticked only after this
                 present(false);
-                if (wait_key() == PKey_A) s_view.mask = probe_mask_confirmed(s_view.mask, s_view.cursor);
+                PKey c = wait_key();
+                while (c != PKey_A && c != PKey_B && !s_closing) c = wait_key();
+                if (c == PKey_A) s_view.mask = probe_mask_confirmed(s_view.mask, s_view.cursor);
             } else {
                 s_view.mask = probe_mask_toggle(s_view.mask, s_view.cursor);
             }
             break;
-        case PKey_L:    view_report(); break;
-        case PKey_R:    view_about(); break;
+        case PKey_L:
+        case PKey_R:    tabs(tab_beside(ProbeTab_Trials, k)); break;
         case PKey_Plus: return s_view.mask;
         case PKey_B:    return 0;
         default:        break;
@@ -1480,6 +1721,7 @@ int main(void)
             s_have_pad = true;
             // A first frame proves the display: only then is the mark moved on.
             s_view.scene  = Scene_Menu;
+            s_view.focus  = 0.0f;
             s_view.mask   = start;
             s_view.notice = notice;
             present(false);
@@ -1503,7 +1745,11 @@ int main(void)
             if (s_closing) break;
             notice = "The previous log was kept as probe-" PROBE_FLAVOR ".previous.log.";
             start  = probe_mask_unasked(mask);   // the direct link is confirmed for each run
-            if (wait_key() != PKey_A) break;   // A: back to the list; + or B: quit
+            // A: back to the list; R: the run's journal first; + or B: quit.
+            PKey k = wait_key();
+            while (k != PKey_A && k != PKey_R && k != PKey_Plus && k != PKey_B && !s_closing) k = wait_key();
+            if (k == PKey_R) tabs(ProbeTab_Journal);
+            else if (k != PKey_A) break;
         }
     } else {
         // No screen: the saved reads, and the trials that act only if the file asks for them.
@@ -1514,6 +1760,9 @@ int main(void)
         ui_state("done");
         framebufferClose(&s_display.fb);
         font_close(&s_font);
+        probe_view_display_font(NULL);
+        font_close(&s_title_font);
+        probe_scene_close();
         plExit();
     }
     sd_unmount();

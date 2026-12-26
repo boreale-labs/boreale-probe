@@ -8,7 +8,8 @@ LINK    ?= ../library/boreale-link
 INC     := -I. -I../source -I$(LINK)/source
 
 probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
-                  ../source/probe_font.c $(LINK)/source/bl_kv.c probe/test.c
+                  ../source/probe_font.c ../source/probe_scene.c ../source/probe_journal.c \
+                  ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c
 TESTS          := probe probe_link
 
@@ -18,6 +19,6 @@ test: $(addprefix $(OUT)/,$(TESTS))
 
 $(OUT)/%: FORCE
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) $($*_SRC) -o $@ -lm
+	$(CC) $(CFLAGS) $(INC) -Wa,-I,../assets $($*_SRC) -o $@ -lm
 
 FORCE:

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "bl_kv.h"
+#include "bl_log.h"
 
 #define ACTS_LED \
     "Lights the HOME button of each paired controller for a few seconds. It stops by itself and an off pattern is sent at the end."
@@ -417,34 +418,21 @@ void probe_run_result(ProbeRun *run, size_t index, const char *fmt, ...)
 
 void probe_run_tail(ProbeRun *run, const char *line, size_t len)
 {
-    // "[   1234 ms] I text": the time and the level go to their own columns.
-    uint32_t ms    = 0;
-    char     level = 'I';
-    if (len > 0 && line[0] == '[') {
-        const char *close = memchr(line, ']', len);
-        if (close) {
-            for (const char *p = line + 1; p < close; p++)
-                if (*p >= '0' && *p <= '9') ms = ms * 10u + (uint32_t)(*p - '0');
-            len -= (size_t)(close + 1 - line);
-            line = close + 1;
-            while (len && *line == ' ') {
-                line++;
-                len--;
-            }
-        }
-    }
-    if (len >= 2 && line[1] == ' ' && (line[0] == 'E' || line[0] == 'W' || line[0] == 'I' || line[0] == 'D' || line[0] == 'V')) {
-        level = line[0];
-        line += 2;
-        len -= 2;
-    }
-    while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
+    char copy[PROBE_TAIL_WIDTH + 64];
+    if (len > sizeof(copy) - 1) len = sizeof(copy) - 1;
+    memcpy(copy, line, len);
+    copy[len] = '\0';
+    while (len && (copy[len - 1] == '\n' || copy[len - 1] == '\r')) copy[--len] = '\0';
+
+    BlLogLine parsed;
+    const bool record = bl_log_parse(copy, &parsed);
     const unsigned at = run->tail_total % PROBE_TAIL_LINES;
-    if (len > PROBE_TAIL_WIDTH) len = PROBE_TAIL_WIDTH;
-    memcpy(run->tail[at], line, len);
-    run->tail[at][len]  = '\0';
-    run->tail_level[at] = level;
-    run->tail_ms[at]    = ms;
+    snprintf(run->tail[at], sizeof(run->tail[at]), "%.*s", PROBE_TAIL_WIDTH, record ? parsed.text : copy);
+    run->tail_level[at] = record ? bl_log_level_char(parsed.level) : 'I';
+    snprintf(run->tail_module[at], sizeof(run->tail_module[at]), "%s", record ? parsed.module : "");
+    run->tail_time[at][0] = '\0';
+    if (record && parsed.time_known)
+        snprintf(run->tail_time[at], sizeof(run->tail_time[at]), "%02u:%02u:%02u.%03u", parsed.h % 24u, parsed.m % 60u, parsed.s % 60u, parsed.ms % 1000u);
     run->tail_total++;
 }
 

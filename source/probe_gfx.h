@@ -23,9 +23,17 @@ static inline uint32_t rgba(int r, int g, int b, int a)
 void gfx_set_transform(float scale, int off_x, int off_y);
 int  gfx_scaled(int value);
 
+// The alpha of a colour is honoured by every shape below.
 void gfx_fill_gradient(Canvas *canvas, uint32_t top, uint32_t bottom);
 void gfx_rect(Canvas *canvas, int x, int y, int w, int h, uint32_t color);
 void gfx_round_rect(Canvas *canvas, int x, int y, int w, int h, int radius, uint32_t color);
 void gfx_card(Canvas *canvas, int x, int y, int w, int h, int radius, uint32_t fill, uint32_t border);
 void gfx_pill(Canvas *canvas, int x, int y, int w, int h, uint32_t color);
 void gfx_dot(Canvas *canvas, int x, int y, int size, uint32_t color);
+void gfx_outline(Canvas *canvas, int x, int y, int w, int h, int radius, uint32_t color, float thick);
+// A translucent panel: its fill, then a one-pixel edge.
+void gfx_glass(Canvas *canvas, int x, int y, int w, int h, int radius, uint32_t fill, uint32_t border);
+// A smooth segment with round ends.
+void gfx_line(Canvas *canvas, float x0, float y0, float x1, float y1, float thick, uint32_t color);
+// A pill filled with the brand's gradient; `span` is the width the whole gradient covers.
+void gfx_brand_pill(Canvas *canvas, int x, int y, int w, int h, int span);

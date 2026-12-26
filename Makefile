@@ -28,7 +28,8 @@ LINK          ?= library/boreale-link
 PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
-CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c bl_kv.c \
+CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c \
+            probe_scene.c probe_journal.c bl_kv.c \
             pctl_ops.c pctl_dump.c pure.c fw_compat.c rescue.c time_ops.c \
             write_guard.c sysinfo.c sys_platform.c nacp.c nacp_read.c \
             bl_log.c bl_trace.c
@@ -56,7 +57,7 @@ $(error "PLATFORM is switch or switch2")
 endif
 
 BUILD   := build/$(PLATFORM)
-OFILES  := $(addprefix $(BUILD)/,$(CFILES:.c=.o))
+OFILES  := $(addprefix $(BUILD)/,$(CFILES:.c=.o)) $(BUILD)/probe_assets.o
 CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(ARCH) -std=gnu11 $(DEFS) \
            -I$(SDK)/include -I$(PORTLIB)/include $(INCLUDES) -DPROBE_VERSION=\"$(PROBE_BUILD)\"
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
@@ -70,6 +71,10 @@ test:
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
+
+# The screen's pictures and display face, linked in from assets/.
+$(BUILD)/probe_assets.o: probe_assets.S assets/sky.jpg assets/trees.png assets/sora_semibold.ttf | $(BUILD)
+	$(PREFIX)gcc $(ARCH) -Wa,-I,assets -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(OFILES)
 	$(PREFIX)gcc $(LDFLAGS) $(OFILES) $(LIBPATHS) $(LIBS) -o $@

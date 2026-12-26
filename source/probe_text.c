@@ -2,6 +2,8 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "probe_text.h"
 
+#include "bl_log.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +14,7 @@ void probe_log_init(ProbeLog *log, ProbeSinkFn sink, void *ctx, ProbeClockFn clo
     log->sink  = sink;
     log->ctx   = ctx;
     log->clock = clock;
+    probe_log_module(log, NULL);
 }
 
 static void emit(ProbeLog *log, const char *text, size_t len, bool cut)
@@ -32,25 +35,31 @@ char probe_level_letter(ProbeLevel level)
     }
 }
 
-// Prefix and level, then the text, cut to the line size with the newline kept.
+void probe_log_module(ProbeLog *log, const char *module)
+{
+    snprintf(log->module, sizeof(log->module), "%s", module && *module ? module : "probe");
+}
+
+// The record, cut to the line size with the newline kept.
 static void line(ProbeLog *log, ProbeLevel level, const char *fmt, va_list ap)
 {
+    char text[PROBE_LINE_MAX];
+    int n = vsnprintf(text, sizeof(text), fmt, ap);
+    if (n < 0) {
+        n = 0;
+        text[0] = '\0';
+    }
+    bool cut = (size_t)n >= sizeof(text);
+    const char *body = text;
+    const size_t mod = strlen(log->module);
+    if (mod && !strncmp(body, log->module, mod) && body[mod] == ' ') body += mod + 1;
+
     char buf[PROBE_LINE_MAX];
-    int  at = 0;
-    if (log->clock) {
-        at = snprintf(buf, sizeof(buf), "[%7llu ms] ", (unsigned long long)log->clock());
-        if (at < 0) at = 0;
-    }
-    buf[at++] = probe_level_letter(level);
-    buf[at++] = ' ';
-    int n = vsnprintf(buf + at, sizeof(buf) - (size_t)at, fmt, ap);
-    bool cut = false;
-    if (n < 0) n = 0;
-    size_t len = (size_t)at + (size_t)n;
-    if (len > sizeof(buf) - 2) {
-        len = sizeof(buf) - 2;
-        cut = true;
-    }
+    const uint64_t t = log->clock ? log->clock() : 0;
+    size_t len = bl_log_format(buf, sizeof(buf) - 1, log->clock != NULL, (unsigned)(t / 3600000u), (unsigned)(t / 60000u % 60u),
+                               (unsigned)(t / 1000u % 60u), (unsigned)(t % 1000u), (BlLogLevel)((unsigned)level < 5 ? level : ProbeLevel_Info),
+                               log->module, body);
+    if (len >= sizeof(buf) - 2) cut = true;
     buf[len++] = '\n';
     buf[len]   = '\0';
     if ((unsigned)level < 5) log->by_level[level]++;
@@ -382,7 +391,8 @@ size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *v
         "\n"
         "Credits\n"
         "Screen code adapted from Civ-Autoloader by Sean (MIT).\n"
-        "stb_truetype by Sean Barrett (public domain / MIT).\n"
+        "stb_truetype and stb_image by Sean Barrett (public domain / MIT).\n"
+        "Landscape from boreale-kit; Sora by The Sora Project Authors (OFL).\n"
         "Built with devkitPro (libnx, libounce).\n",
         version ? version : "?", flavor ? flavor : "?");
     if (n < 0) { out[0] = '\0'; return 0; }

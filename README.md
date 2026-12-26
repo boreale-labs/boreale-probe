@@ -37,7 +37,8 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 - Which game is running, by every source a homebrew can ask.
 - On a Switch 2, what kaiHEN says about itself and its plugins.
 - A direct wireless link between two consoles, with its throughput.
-- A log written line by line, a short report, and the last report readable on the console.
+- A log written line by line, in the format of the Boréale journals, and a short report.
+- On the console: a journal like the apps', with its five levels and a filter by trial, and the last report.
 - A trial that froze or closed the program is left out at the next start.
 
 The log and the report hold no serial number, account name or PIN. [`docs/guide.md`](docs/guide.md) lists every trial and what to send back.
@@ -61,6 +62,7 @@ make PLATFORM=switch2         # out/boreale-probe-switch2.nro  (ounce-devkit)
 | Path | What |
 |---|---|
 | `source/` | The homebrew: trials, screen, report |
+| `assets/` | The screen's landscape and display face |
 | `tests/` | Host tests of the parts that need no console |
 | `library/boreale-link` | Submodule: parental control calls, `key=value` files |
 | `library/boreale-kit` | Submodule: console facts and the journal |
@@ -86,7 +88,7 @@ Nothing in the probe calls an AI service. More on [boreale.dev](https://boreale.
 
 ## License and credits
 
-GPLv3 or later (see [LICENSE](LICENSE)). The screen's code is adapted from Civ-Autoloader (MIT) and the text is drawn by stb_truetype: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+GPLv3 or later (see [LICENSE](LICENSE)). The screen's code is adapted from Civ-Autoloader (MIT), stb draws the text and the pictures, the titles are in Sora (OFL): [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 The probe was part of [boreale-link](https://github.com/boreale-labs/boreale-link) until December 2026; its history came with it.
 

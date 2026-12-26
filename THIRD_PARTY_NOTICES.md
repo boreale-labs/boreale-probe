@@ -1,5 +1,17 @@
 # Third-party code in the probe
 
+## stb_image (public domain or MIT)
+
+`source/third_party/stb_image.h`, by Sean Barrett and contributors,
+<https://github.com/nothings/stb>. The file carries its licence text at its end.
+
+## Sora (SIL Open Font License 1.1)
+
+`assets/sora_semibold.ttf`, the face of the titles, by The Sora Project
+Authors. Licence: [`assets/OFL-Sora.txt`](assets/OFL-Sora.txt).
+`assets/sky.jpg` and `assets/trees.png` are the Horizon landscape of
+[boreale-kit](https://github.com/boreale-labs/boreale-kit) (ours).
+
 ## Civ-Autoloader (MIT)
 
 `source/probe_font.{h,c}`, `source/probe_gfx.{h,c}` and the display set-up in
@@ -7,8 +19,7 @@
 adapted from the Switch 2 updater of Sean's Civ-Autoloader
 (`packages/installer/switch2/source/`: `font.c`, `font.h`, `ui.c`, `main.c`),
 <https://github.com/SeanHeuc/Civ-Autoloader>. The layout, the texts and the
-screens of the probe (`probe_view.c`) are ours; the look (dark cards, a coloured
-timed log, a bar at the bottom) follows that project's panel.
+screens of the probe (`probe_view.c`) are ours.
 
 ```
 MIT License

@@ -16,13 +16,14 @@ extern "C" {
 // Where a line goes: the SD log (one write per line, so a freeze keeps what
 // came before it) and, on a build with a screen, the console.
 typedef void (*ProbeSinkFn)(void *ctx, const char *text, size_t len);
-// Milliseconds since the probe started; NULL leaves the lines without a time.
+// The local time of day in milliseconds; NULL leaves the time unknown.
 typedef uint64_t (*ProbeClockFn)(void);
 
 #define PROBE_LINE_MAX 320   // longer lines are cut, and counted in `cut`
 
-// The five levels of the log, as in the apps: a line is "[ms] L text" with L
-// one of E W I D V. probe_log is Info.
+// The five levels of the log, as in the apps. A line is the Boréale journals'
+// (boreale-link's bl_log): "HH:MM:SS.mmm L module text" with L one of
+// E W I D V. probe_log is Info.
 typedef enum {
     ProbeLevel_Error = 0,
     ProbeLevel_Warning,
@@ -38,11 +39,15 @@ typedef struct {
     unsigned     lines;
     unsigned     cut;
     unsigned     by_level[5];   // lines written at each ProbeLevel, for the run's per-trial status
+    char         module[12];    // the module of the next lines: a trial's id, or "probe"
 } ProbeLog;
 
 void probe_log_init(ProbeLog *log, ProbeSinkFn sink, void *ctx, ProbeClockFn clock);
 
-// One line: "[   1234 ms] I text\n" (no time without a clock, the level letter stays).
+// The module of the lines that follow (NULL or "": "probe"). A text that starts
+// with the module's name loses it: the line already says it.
+void probe_log_module(ProbeLog *log, const char *module);
+// One line: "10:42:07.315 I T1 text\n" ("--:--:--.---" without a clock).
 void probe_log(ProbeLog *log, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void probe_logl(ProbeLog *log, ProbeLevel level, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 char probe_level_letter(ProbeLevel level);

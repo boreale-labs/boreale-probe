@@ -22,23 +22,41 @@ meanwhile). Copy `boreale-probe.nro` (Switch) or `boreale-probe-switch2.nro` (Sw
 `/switch/` and start it from the album (or, on a Switch 2, from a game that
 loads NROs).
 
-The screen is a dark panel: a header with the version and the state on the
-right, the list of trials (or, during a run, a timed log with each trial's
-`begin` line in yellow, verdicts in green, refusals in orange and errors in
-red), and a card at the bottom with the current trial and a progress bar. The
-look follows Civ-Autoloader's panel; the code of its display and font set-up is
-adapted under its MIT licence ([`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
+The screen is the apps' Horizon at night: their landscape (aurora, mountains,
+lake, pines) under dark glass panels. Four tabs, gone round with **L** and **R**
+as in the apps: **Trials**, **Journal**, **Report** (the last one, and where the
+last run stood) and **About**. During a run it shows the timed log as it comes,
+the trial in progress and a progress bar.
 
-| Key | List | While it runs | Finished |
+| Key | Trials | While it runs | Finished |
 |---|---|---|---|
 | Up / Down | move | | |
 | A | tick or untick (a trial that acts asks first) | | back to the list |
 | X | the defaults | | |
 | Y | every read (T13 included), or back to the defaults | | |
-| L | the last report, read on the console (Up / Down scroll, B back) | | |
-| R | about: version, author, licence, source, what it writes, credits (Up / Down scroll, B back) | | |
+| L / R | previous / next tab | | R: the run's journal |
 | + | run | | quit |
 | B or - | quit | skip the trial that is waiting for you (T13, T20 to T23) | quit |
+
+### The journal
+
+The same journal as the apps': one line per record with its time, level
+(`E` `W` `I` `D` `V`), module (the trial's id, or `probe`) and text, the newest
+at the bottom (the last 1500 lines are read).
+
+| Key | Journal |
+|---|---|
+| Up / Down | move (held: repeats) |
+| Left / Right | between the lines and the column |
+| A | the whole line, or what the row of the column does |
+| ZL | the level shown (Error up to Verbose) |
+| ZR | the module shown |
+| X | read the file again |
+| B | back to the trials |
+
+The column picks the last run or the one before, the level and the module, and
+jumps to the next error or to the last line. Report and About: Up / Down scroll,
+B back.
 
 A grey box always runs (T0 writes the log's first lines), an orange `acts` tag
 is a trial that acts on the console and `needs you` one that waits for you to
@@ -179,7 +197,7 @@ the console's clock was never set), so a second run, on the other console or
 docked after handheld, does not take the first one's place; the five newest are
 kept. On a Switch 2, T0 also logs what HEN says about LayeredFS and about the
 last game it saw start (an older HEN answers with a result code instead).
-Both builds carry the usual homebrew facts for the launcher (name, author, version in the NACP, and `icon.jpg`), and the screen shows the logo and an about page (R). Press L in the list to read the newest report on the console, with where the
+Both builds carry the usual homebrew facts for the launcher (name, author, version in the NACP, and `icon.jpg`), and the screen shows the logo and an About tab. The Report tab reads the newest report on the console, with where the
 last run stood (`probe.run`).
 
 ## What to send back
@@ -192,8 +210,10 @@ which kaiHEN build (the report has them), and which trial it stopped in.
 
 The detail is the log:
 
-`sdmc:/config/boreale/probe/probe-<switch1|switch2>.log`, one line per call, a
-time in milliseconds and a level letter in front (`E` error, `W` warning, `I` info, `D` debug, `V` verbose; T17 to T23 use all five), written and flushed line by line: a freeze or a
+`sdmc:/config/boreale/probe/probe-<switch1|switch2>.log`, one line per call, in the
+format of the Boréale journals (`HH:MM:SS.mmm L module text`, the console's local
+time; `L` is `E` error, `W` warning, `I` info, `D` debug or `V` verbose; the module
+is the trial's id or `probe`), written and flushed line by line: a freeze or a
 reboot leaves the log up to the call that caused it (the last `begin Tn` with no
 `end Tn`). The run before is kept as `….previous.log`. Result codes are given
 as the raw value and as the number the system shows (`0x00000E15 (2021-0007)`).

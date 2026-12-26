@@ -1,0 +1,23 @@
+# The probe's host tests: `make test` at the root (or `make` here) builds and
+# runs them with the sanitizers, the way CI does.
+CC      ?= cc
+CFLAGS  ?= -std=gnu11 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+           -fno-sanitize-recover=undefined
+OUT     := ../build/tests
+LINK    ?= ../library/boreale-link
+INC     := -I. -I../source -I$(LINK)/source
+
+probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
+                  ../source/probe_font.c $(LINK)/source/bl_kv.c probe/test.c
+probe_link_SRC := ../source/probe_link.c probe_link/test.c
+TESTS          := probe probe_link
+
+.PHONY: test
+test: $(addprefix $(OUT)/,$(TESTS))
+	@set -e; for t in $^; do $$t; done
+
+$(OUT)/%: FORCE
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) $($*_SRC) -o $@ -lm
+
+FORCE:

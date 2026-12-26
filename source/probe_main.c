@@ -4,7 +4,7 @@
 // and closes sessions and calls the read commands PlayGuard already makes;
 // no setter, no PIN, no NAND write. Built twice from this file: for the
 // Switch (libnx; also the control run on a Switch 1) and for the Switch 2
-// (libounce, __SWITCH2__), see probe/README.md.
+// (libounce, __SWITCH2__), see docs/guide.md.
 //
 // The two HOME-button trials T20 and T21 drive the LED and block HOME for a few
 // seconds, then undo it. T22 and T23 (probe_ldn.c) take the console off its Wi-Fi

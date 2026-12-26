@@ -189,7 +189,7 @@ void probe_conf_parse(ProbeConf *conf, const char *text, size_t len)
 size_t probe_conf_write(const ProbeConf *conf, ProbeMask mask, char *out, size_t cap)
 {
     if (!conf || !out || !cap) return 0;
-    int n = snprintf(out, cap, "# Boreale probe: what the screen runs (probe/README.md).\nschema=%u\ntests=", (unsigned)PROBE_CONF_SCHEMA);
+    int n = snprintf(out, cap, "# Boreale probe: what the screen runs (boreale-probe, docs/guide.md).\nschema=%u\ntests=", (unsigned)PROBE_CONF_SCHEMA);
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t len = (size_t)n;
     bool first = true;

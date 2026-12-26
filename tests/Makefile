@@ -9,7 +9,7 @@ INC     := -I. -I../source -I$(LINK)/source
 
 probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
                   ../source/probe_font.c ../source/probe_scene.c ../source/probe_journal.c \
-                  ../source/probe_apps.c \
+                  ../source/probe_apps.c ../source/probe_compare.c \
                   ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c
 TESTS          := probe probe_link

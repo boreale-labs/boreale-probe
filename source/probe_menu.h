@@ -187,6 +187,8 @@ ProbeRunStatus probe_run_worst(const ProbeRun *run);
 
 // ---- the report ----
 
+#define PROBE_REPORT_SCHEMA 1u   // the report's `schema=` line: probe_compare.h reads it back
+
 // The report written to the SD: a summary a person can paste into the issue,
 // the log being the detail.
 // `context`: what the console was when the run began (time, firmware, mode...),

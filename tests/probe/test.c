@@ -884,6 +884,179 @@ static void test_apps(void)
     CHECK(probe_apps_text(small, sizeof(small), &f) < sizeof(small));
 }
 
+// A report as the probe writes it, from a made-up run.
+static size_t make_report(char *out, size_t cap, const char *flavor, const char *context, uint32_t pdm_rc, ProbeRunStatus t13, bool apps)
+{
+    static ProbeRun run;
+    probe_run_init(&run, probe_mask_defaults());
+    memset(run.status, 0, sizeof(run.status));
+    run.status[probe_test_index("T0")] = ProbeRun_Ok;
+    run.status[probe_test_index("T1")] = pdm_rc ? ProbeRun_Warn : ProbeRun_Ok;
+    run.status[probe_test_index("T3")] = pdm_rc ? ProbeRun_Fail : ProbeRun_Ok;
+    run.status[probe_test_index("T13")] = t13;
+    snprintf(run.result[probe_test_index("T1")], PROBE_RESULT_MAX, "%s", pdm_rc ? "PARTIAL" : "GO");
+
+    static ProbeService services[64];
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        services[i] = (ProbeService){PROBE_SERVICE_NAMES[i], strcmp(PROBE_SERVICE_NAMES[i], "pdm:qry") ? 0 : pdm_rc, true};
+    static char table[3000], text[PROBE_APPS_TEXT_MAX];
+    probe_services_table(table, sizeof(table), services, PROBE_SERVICE_COUNT);
+    ProbeFacts facts;
+    memset(&facts, 0, sizeof(facts));
+    facts.services = services;
+    facts.count    = PROBE_SERVICE_COUNT;
+    facts.reads[ProbeFact_PlayLog] = (ProbeRead){pdm_rc ? ProbeRead_Failed : ProbeRead_Ok, pdm_rc, NULL};
+    probe_apps_text(text, sizeof(text), &facts);
+    return probe_report(out, cap, flavor, "0.2.0", context, table, apps ? text : NULL, &run, 61);
+}
+
+static const ProbeDiffRow *row_of(const ProbeDiff *d, const char *part)
+{
+    for (size_t i = 0; i < d->count; i++)
+        if (strstr(d->rows[i].label, part)) return &d->rows[i];
+    return NULL;
+}
+
+static void test_compare(void)
+{
+    static char one[PROBE_REPORT_FILE_MAX], two[PROBE_REPORT_FILE_MAX], other[PROBE_REPORT_FILE_MAX + 64];
+    static ProbeParsed a, b;
+    static ProbeDiff d;
+
+    const size_t n1 = make_report(one, sizeof(one), "switch1", "utc=20261201-101500\nhos=20.1.0 mode=docked\nfirmware=20.1.0\n", 0, ProbeRun_Ok, true);
+    CHECK(probe_report_parse(&a, one, n1) == ProbeFile_Ok);
+    CHECK(!strcmp(a.flavor, "switch1") && !strcmp(a.version, "0.2.0") && !strcmp(a.hos, "20.1.0") && !strcmp(a.mode, "docked"));
+    CHECK(a.trial_count == PROBE_TEST_COUNT && a.service_count == PROBE_SERVICE_COUNT && a.app_count == PROBE_FEATURE_COUNT);
+
+    // The same report against itself, and against one that only took longer.
+    probe_compare(&d, &a, &a);
+    CHECK(d.count == 0 && d.differences == 0);
+
+    // Another console: what differs, and nothing else.
+    const size_t n2 = make_report(two, sizeof(two), "switch2", "utc=20261220-090000\nhos=20.0.0 mode=docked\nfirmware=23.0.1\n", 0x1015, ProbeRun_Off, true);
+    CHECK(probe_report_parse(&b, two, n2) == ProbeFile_Ok);
+    CHECK(probe_parsed_newer(&b, &a) && !probe_parsed_newer(&a, &b));
+    probe_compare(&d, &a, &b);
+    CHECK(row_of(&d, "Console") && !strcmp(row_of(&d, "Console")->a, "Switch 1") && !strcmp(row_of(&d, "Console")->b, "Switch 2"));
+    CHECK(row_of(&d, "Firmware") && !strcmp(row_of(&d, "Firmware")->b, "23.0.1"));
+    CHECK(!row_of(&d, "Mode") && !row_of(&d, "System version"));
+    const ProbeDiffRow *r = row_of(&d, "pdm:qry");
+    CHECK(r && r->section == ProbeSection_Services && !strcmp(r->a, "open") && !strncmp(r->b, "refused 0x00001015", 18));
+    r = row_of(&d, "PlayGuard · Show the play time per game");
+    CHECK(r && r->section == ProbeSection_Apps && !strcmp(r->a, "possible") && !strcmp(r->b, "impossible"));
+    CHECK(row_of(&d, "Pulka · Show the time spent per game"));
+    r = row_of(&d, "T1  ");
+    CHECK(r && r->section == ProbeSection_Trials && !strcmp(r->a, "ok  GO") && !strcmp(r->b, "WARN  PARTIAL"));
+    // A trial only one side ran is "not measured", not a difference.
+    r = row_of(&d, "T13");
+    CHECK(r && r->section == ProbeSection_Unmeasured && !strcmp(r->b, "not measured"));
+    CHECK(d.differences == d.count - d.in_section[ProbeSection_Unmeasured] && d.in_section[ProbeSection_Unmeasured] >= 1);
+    for (size_t i = 1; i < d.count; i++) CHECK(d.rows[i - 1].section <= d.rows[i].section);
+
+    // An older report: no schema, no firmware, no apps section. Copied through Windows: CRLF.
+    size_t k = make_report(two, sizeof(two), "switch1", "utc=20261001-000000\nhos=20.1.0 mode=docked\n", 0, ProbeRun_Ok, false);
+    char *s = strstr(two, "schema=1\n");
+    REQUIRE(s);
+    memmove(s, s + 9, strlen(s + 9) + 1);
+    size_t m = 0;
+    for (k = 0; two[k]; k++) {
+        if (two[k] == '\n') other[m++] = '\r';
+        other[m++] = two[k];
+    }
+    CHECK(probe_report_parse(&b, other, m) == ProbeFile_Ok && b.app_count == 0 && !b.firmware[0]);
+    probe_compare(&d, &b, &a);
+    CHECK(d.differences == 0 && d.count == 1);   // the apps: one side only; the firmware by hos=
+    CHECK(row_of(&d, "What the apps could do") && !row_of(&d, "Firmware"));
+
+    // An unknown key is skipped; a newer schema is not read.
+    k = make_report(two, sizeof(two), "switch1", "utc=20261201-101500\nnewkey=1\nhos=20.1.0 mode=docked\n", 0, ProbeRun_Ok, true);
+    CHECK(probe_report_parse(&b, two, k) == ProbeFile_Ok);
+    s = strstr(two, "schema=1\n");
+    REQUIRE(s);
+    s[7] = '2';
+    CHECK(probe_report_parse(&b, two, k) == ProbeFile_Newer);
+
+    // Cut short, foreign, empty, too long, binary.
+    CHECK(probe_report_parse(&b, one, n1 / 2) == ProbeFile_Cut);
+    CHECK(probe_report_parse(&b, one, n1 - 3) == ProbeFile_Cut);
+    CHECK(probe_report_parse(&b, "schema=1\ntests=T1\n", 18) == ProbeFile_Foreign);
+    CHECK(probe_report_parse(&b, NULL, 0) == ProbeFile_Foreign && probe_report_parse(&b, "", 0) == ProbeFile_Foreign);
+    memset(other, 'x', sizeof(other));
+    memcpy(other, one, n1);
+    CHECK(probe_report_parse(&b, other, PROBE_REPORT_FILE_MAX) == ProbeFile_Foreign);
+    memcpy(other, one, n1);
+    other[n1 / 2] = '\0';
+    CHECK(probe_report_parse(&b, other, n1) == ProbeFile_Foreign);
+
+    // A long kaiHEN line is shown from where the two part.
+    CHECK(probe_report_parse(&a, one, n1) == ProbeFile_Ok);
+    b = a;
+    snprintf(a.hen, sizeof(a.hen), "{\"name\":\"a long description that both share\",\"build\":\"1\"}");
+    snprintf(b.hen, sizeof(b.hen), "{\"name\":\"a long description that both share\",\"build\":\"2\"}");
+    probe_compare(&d, &a, &b);
+    r = row_of(&d, "kaiHEN");
+    CHECK(d.count == 1 && r && !strncmp(r->a, "...", 3) && strstr(r->a, "\"1\"") && strstr(r->b, "\"2\""));
+
+    // The list: the newest and its dated copy are one; the newest first, the unreadable last.
+    static ProbeList list;
+    CHECK(probe_list_is_report("probe-switch1.report.txt") && probe_list_is_report("autre.report.txt"));
+    CHECK(!probe_list_is_report("probe-switch1.log") && !probe_list_is_report(".report.txt") && !probe_list_is_report("a.report.txt.tmp"));
+    memset(&list, 0, sizeof(list));
+    probe_list_add(&list, "notes.report.txt", "hello", 5, &b);
+    probe_list_add(&list, "probe-switch1-20261201-101500.report.txt", one, n1, &b);
+    probe_list_add(&list, "probe-switch1.report.txt", one, n1, &b);
+    k = make_report(two, sizeof(two), "switch2", "utc=20261220-090000\nhos=23.0.1 mode=handheld\n", 0, ProbeRun_Ok, true);
+    probe_list_add(&list, "probe-switch2.report.txt", two, k, &b);
+    probe_list_sort(&list);
+    CHECK(list.count == 3 && !strcmp(list.items[0].console, "Switch 2") && !strcmp(list.items[1].name, "probe-switch1.report.txt"));
+    CHECK(list.items[2].kind == ProbeFile_Foreign);
+
+    // The screens.
+    static uint32_t px[1280 * 720];
+    Canvas c = {px, 1280, 720, 1280};
+    static Font font;
+    size_t fsize = 0;
+    unsigned char *fdata = read_file("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", &fsize);
+    if (fdata) CHECK(font_add_face(&font, fdata, fsize));
+    static Font display;
+    size_t dsize = 0;
+    const void *ddata = probe_scene_font(&dsize);
+    CHECK(font_add_face(&display, ddata, dsize));
+    probe_view_display_font(&display);
+    probe_view_reports(&c, &font, "switch1", "0.2.0", &list, 0, -1);
+    const unsigned long none = hash_canvas(&c);
+    save_ppm(&c, "reports");
+    probe_view_reports(&c, &font, "switch1", "0.2.0", &list, 1, 0);
+    CHECK(hash_canvas(&c) != none);
+    save_ppm(&c, "reports-picked");
+
+    CHECK(probe_report_parse(&a, one, n1) == ProbeFile_Ok);
+    k = make_report(two, sizeof(two), "switch2", "utc=20261220-090000\nhos=20.0.0 mode=handheld\nfirmware=23.0.1\nkaihen/system.json={\"build\":\"20261208.1\"}\n",
+                    0x1015, ProbeRun_Off, true);
+    CHECK(probe_report_parse(&b, two, k) == ProbeFile_Ok);
+    probe_compare(&d, &a, &b);
+    const size_t lines = probe_view_compare(&c, &font, "switch1", "0.2.0", &d, &list.items[1], &list.items[0], 0);
+    CHECK(lines > d.count);
+    const unsigned long top = hash_canvas(&c);
+    save_ppm(&c, "compare");
+    if (lines > PROBE_VIEW_COMPARE_ROWS) {
+        probe_view_compare(&c, &font, "switch1", "0.2.0", &d, &list.items[1], &list.items[0], lines - PROBE_VIEW_COMPARE_ROWS);
+        CHECK(hash_canvas(&c) != top);
+        save_ppm(&c, "compare-end");
+    }
+    probe_compare(&d, &a, &a);
+    CHECK(probe_view_compare(&c, &font, "switch1", "0.2.0", &d, &list.items[1], &list.items[1], 0) == 0);
+    save_ppm(&c, "compare-same");
+    static ProbeList lone;
+    probe_list_add(&lone, "probe-switch1.report.txt", one, n1, &b);
+    probe_view_reports(&c, &font, "switch1", "0.2.0", &lone, 0, -1);
+    save_ppm(&c, "reports-one");
+    probe_view_display_font(NULL);
+    font_close(&display);
+    font_close(&font);
+    free(fdata);
+}
+
 int main(void)
 {
     test_lines();
@@ -909,5 +1082,6 @@ int main(void)
     test_about_text();
     test_journal();
     test_apps();
+    test_compare();
     return CHECK_DONE("probe");
 }

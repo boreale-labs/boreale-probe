@@ -1,4 +1,4 @@
-# The console probe (probe/README.md): a text-only homebrew that asks the console
+# The console probe (docs/guide.md): a homebrew that asks the console
 # what PlayGuard needs and writes the answers to the SD card. Two builds of the
 # same source:
 #

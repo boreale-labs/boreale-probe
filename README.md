@@ -39,6 +39,7 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 - A direct wireless link between two consoles, with its throughput.
 - A log written line by line, in the format of the Boréale journals, and a short report.
 - On the console: a journal like the apps', with its five levels and a filter by trial, and the last report.
+- For PlayGuard and Pulka, function by function: what this console would let them do (possible, impossible or not measured, with the reason), on the screen and in the report.
 - A trial that froze or closed the program is left out at the next start.
 
 The log and the report hold no serial number, account name or PIN. [`docs/guide.md`](docs/guide.md) lists every trial and what to send back.

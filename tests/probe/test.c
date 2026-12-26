@@ -1,6 +1,7 @@
 // probe_text: the log line writer, the Result names and the verdict of the console probe.
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "check.h"
+#include "probe_apps.h"
 #include "probe_menu.h"
 #include "probe_text.h"
 
@@ -593,6 +594,26 @@ static void test_view(void)
         probe_view_journal(&c, &font, "switch", "1.2.3", &journal, "This run", 0, 4, ProbeColumn_Level);
         CHECK(hash_canvas(&c) != on_lines);
         static const char *const LEVELS[] = {"Error", "Warning", "Info", "Debug", "Verbose"};
+        // What the apps could do: before any run, then with a mix of answers.
+        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL);
+        const unsigned long none = hash_canvas(&c);
+        static ProbeService svc[64];
+        for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) svc[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
+        for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+            if (!strcmp(svc[i].name, "time:s") || !strcmp(svc[i].name, "es") || !strcmp(svc[i].name, "pctl:a") || !strcmp(svc[i].name, "pctl:s"))
+                svc[i].rc = 0x1015;
+        ProbeFacts facts = {.services = svc, .count = PROBE_SERVICE_COUNT};
+        facts.reads[ProbeFact_PlayLog].state = ProbeRead_Ok;
+        facts.reads[ProbeFact_AppList].state = ProbeRead_Ok;
+        facts.reads[ProbeFact_PlayTimer].state = ProbeRead_Ok;
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &facts);
+        CHECK(hash_canvas(&c) != none);
+        snprintf(name, sizeof(name), "apps%s", sfx);
+        save_ppm(&c, name);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL);
+        snprintf(name, sizeof(name), "apps-empty%s", sfx);
+        save_ppm(&c, name);
+
         probe_view_picker(&c, &font, "Level shown", LEVELS, 5, 4);
         snprintf(name, sizeof(name), "picker%s", sfx);
         save_ppm(&c, name);
@@ -602,7 +623,7 @@ static void test_view(void)
         save_ppm(&c, name);
         // The last report, read on the console.
         static char rep[3072];
-        probe_report(rep, sizeof(rep), "switch", "1.2.3", "utc=20261221-004530\nhos=23.0.1 mode=handheld\nkaihen/system.json={\"build\":\"20261208.1\"}", "pctl:s open\n", &run, 61);
+        probe_report(rep, sizeof(rep), "switch", "1.2.3", "utc=20261221-004530\nhos=23.0.1 mode=handheld\nkaihen/system.json={\"build\":\"20261208.1\"}", "pctl:s open\n", NULL, &run, 61);
         const size_t rep_lines = probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_Report, rep, 0);
         CHECK(rep_lines > 10 && rep_lines < 60);
         const unsigned long top = hash_canvas(&c);
@@ -757,12 +778,110 @@ static void test_report(void)
     probe_run_begin(&run, t1, &log);
     probe_run_result(&run, t1, "GO");
     probe_run_end(&run, t1, &log, false, 5);
-    const size_t n = probe_report(rep, sizeof(rep), "switch2", "9.9", "utc=2026-12-21T00:45:30Z\nmode=handheld", "pctl:s      open   x\n", &run, 42);
+    const size_t n = probe_report(rep, sizeof(rep), "switch2", "9.9", "utc=2026-12-21T00:45:30Z\nmode=handheld", "pctl:s      open   x\n", "pg.x  possible\n", &run, 42);
     CHECK(n > 0 && strstr(rep, "(switch2)") && strstr(rep, "42 lines") && strstr(rep, "T1   ok") && strstr(rep, "GO  -  "));
     CHECK(strstr(rep, "T21  off") && strstr(rep, "Overall: ok"));
+    CHECK(strstr(rep, "What the apps could do") && strstr(rep, "pg.x  possible"));
     // The tail keeps the level and the time, and the newest lines.
     probe_run_tail(&run, "00:00:01.234 W T1 refused\n", 26);
     CHECK(strcmp(run.tail[0], "refused") == 0 && run.tail_level[0] == 'W' && strcmp(run.tail_time[0], "00:00:01.234") == 0);
+}
+
+// ---- what the apps could do ----
+
+static const ProbeFeature *feature(const char *key)
+{
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
+        if (!strcmp(PROBE_FEATURES[i].key, key)) return &PROBE_FEATURES[i];
+    return NULL;
+}
+
+static ProbeCan can(const char *key, const ProbeFacts *f, char *why)
+{
+    char scratch[PROBE_WHY_MAX];
+    const ProbeFeature *ft = feature(key);
+    REQUIRE(ft);
+    return probe_feature_verdict(ft, f, why ? why : scratch, PROBE_WHY_MAX);
+}
+
+static void test_apps(void)
+{
+    char why[PROBE_WHY_MAX];
+    ProbeFacts f;
+
+    // Nothing ran: nothing is possible, nothing is impossible.
+    memset(&f, 0, sizeof(f));
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
+        CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) == ProbeCan_NotMeasured && why[0]);
+    CHECK(can("playguard.timer-read", &f, why) == ProbeCan_NotMeasured && strstr(why, "T1"));
+
+    // Every service T1 tries opens, no reading made: still nothing is "possible".
+    static ProbeService all[64];
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) all[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
+    f.services = all;
+    f.count    = PROBE_SERVICE_COUNT;
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
+        CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) == ProbeCan_NotMeasured);
+    CHECK(can("playguard.timer-read", &f, why) == ProbeCan_NotMeasured && strstr(why, "T4"));
+    CHECK(can("playguard.parental-write", &f, why) == ProbeCan_NotMeasured && strstr(why, "write"));
+    // ncm is not one of T1's services: said as such, not as "run T1".
+    CHECK(can("pulka.updates", &f, why) == ProbeCan_NotMeasured && strstr(why, "ncm") && strstr(why, "T1 does not try"));
+
+    // The readings make the reads possible, and only them.
+    for (int i = 0; i < ProbeFact_Count; i++) f.reads[i].state = ProbeRead_Ok;
+    CHECK(can("playguard.timer-read", &f, why) == ProbeCan_Yes && strstr(why, "T4"));
+    CHECK(can("playguard.play-log", &f, why) == ProbeCan_Yes && strstr(why, "T3"));
+    CHECK(can("playguard.games", &f, why) == ProbeCan_Yes && strstr(why, "T14"));
+    CHECK(can("pulka.comm", &f, why) == ProbeCan_Yes && strstr(why, "T2"));
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
+        if (PROBE_FEATURES[i].writes) CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) != ProbeCan_Yes);
+
+    // A reading alone is enough (T1 unticked).
+    f.services = NULL;
+    f.count    = 0;
+    CHECK(can("playguard.timer-read", &f, NULL) == ProbeCan_Yes);
+    CHECK(can("playguard.timer-write", &f, NULL) == ProbeCan_NotMeasured);
+
+    // A failed reading: impossible, with its code or its note, writes included.
+    f.reads[ProbeFact_PlayTimer] = (ProbeRead){ProbeRead_Failed, 0xf601, NULL};
+    CHECK(can("playguard.timer-read", &f, why) == ProbeCan_No && strstr(why, "T4") && strstr(why, "0x0000F601"));
+    CHECK(can("playguard.timer-write", &f, NULL) == ProbeCan_No);
+    f.reads[ProbeFact_PlayTimer] = (ProbeRead){ProbeRead_Failed, 0, "firmware older than 21.0.0"};
+    CHECK(can("playguard.timer-read", &f, why) == ProbeCan_No && strstr(why, "21.0.0"));
+
+    // A refused service: impossible only when every way in is refused.
+    f.services = all;
+    f.count    = PROBE_SERVICE_COUNT;
+    memset(f.reads, 0, sizeof(f.reads));
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "pctl:a")) all[i].rc = 0x1015;
+    CHECK(can("playguard.parental-write", &f, NULL) == ProbeCan_NotMeasured);   // pctl:s still opens
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "pctl:s")) all[i].rc = 0x1015;
+    CHECK(can("playguard.parental-write", &f, why) == ProbeCan_No && strstr(why, "pctl:a, pctl:s refused"));
+    CHECK(can("playguard.parental-read", &f, NULL) == ProbeCan_NotMeasured);   // pctl:r reads
+    // A service skipped (it took the program down) is not a refusal.
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "pctl:s")) all[i].tried = false;
+    CHECK(can("playguard.parental-write", &f, why) == ProbeCan_NotMeasured && strstr(why, "pctl:s"));
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "es")) all[i].rc = 0x1015;
+    CHECK(can("pulka.install", &f, why) == ProbeCan_No && strstr(why, "es refused"));
+
+    // The text: both apps, one stable key per function, the counts.
+    static char text[PROBE_APPS_TEXT_MAX];
+    const size_t n = probe_apps_text(text, sizeof(text), &f);
+    CHECK(n > 0 && n < sizeof(text) - 1 && text[n - 1] == '\n');
+    CHECK(strstr(text, "PlayGuard:") && strstr(text, "Pulka:") && strstr(text, "impossible"));
+    for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) CHECK(strstr(text, PROBE_FEATURES[i].key));
+    unsigned by[3], total = 0;
+    for (int app = 0; app < ProbeProduct_Count; app++) {
+        probe_apps_count(&f, (ProbeProduct)app, by);
+        total += by[ProbeCan_NotMeasured] + by[ProbeCan_Yes] + by[ProbeCan_No];
+    }
+    CHECK(total == PROBE_FEATURE_COUNT);
+    char small[64];
+    CHECK(probe_apps_text(small, sizeof(small), &f) < sizeof(small));
 }
 
 int main(void)
@@ -789,5 +908,6 @@ int main(void)
     test_services_table();
     test_about_text();
     test_journal();
+    test_apps();
     return CHECK_DONE("probe");
 }

@@ -1,0 +1,80 @@
+// probe_apps — what PlayGuard and Pulka could do on this console, function by
+// function, read from what the trials already measured. It asks the console
+// nothing. No libnx: the host tests feed it made-up results.
+//
+// The rule, for each function: a refusal of every service that leads to it, or a
+// reading that failed, is "impossible"; a reading a trial made is "possible";
+// anything else is "not measured": a trial that did not run, a service T1 does
+// not try, or a write, which the probe never makes. A session that opens is
+// never enough to say "possible".
+// Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "probe_text.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The readings the trials make.
+typedef enum {
+    ProbeFact_PctlRead = 0,   // T2: the parental controls' status
+    ProbeFact_PlayTimer,      // T4: the play timer's settings and time left
+    ProbeFact_PlayLog,        // T3: the play log
+    ProbeFact_AppList,        // T14: the installed applications
+    ProbeFact_Count,
+} ProbeFactId;
+
+typedef enum { ProbeRead_NotTried = 0, ProbeRead_Ok, ProbeRead_Failed } ProbeReadState;
+
+typedef struct {
+    ProbeReadState state;
+    uint32_t       rc;     // of a failed reading; 0 when `note` says why
+    const char    *note;   // NULL, or why it failed without a code
+} ProbeRead;
+
+typedef struct {
+    const ProbeService *services;   // T1's answers; NULL when T1 did not run
+    size_t              count;
+    ProbeRead           reads[ProbeFact_Count];
+} ProbeFacts;
+
+typedef enum { ProbeProduct_PlayGuard = 0, ProbeProduct_Pulka, ProbeProduct_Count } ProbeProduct;
+
+typedef enum { ProbeCan_NotMeasured = 0, ProbeCan_Yes, ProbeCan_No } ProbeCan;
+
+#define PROBE_NEEDS_MAX 5
+
+typedef struct {
+    ProbeProduct app;
+    const char  *key;     // stable, "playguard.timer-read": two reports are compared by it
+    const char  *name;
+    // Every entry is needed; an entry lists the services any one of which will do ("pctl:a,pctl:s").
+    const char  *needs[PROBE_NEEDS_MAX];
+    int          read;    // the ProbeFactId that proves (or disproves) it, -1 for none
+    bool         writes;  // it changes the console or the card: the probe never tries it
+    const char  *untried; // why no trial proves a function that has no reading and writes nothing
+} ProbeFeature;
+
+extern const ProbeFeature PROBE_FEATURES[];
+extern const size_t       PROBE_FEATURE_COUNT;
+
+#define PROBE_WHY_MAX       96
+#define PROBE_APPS_TEXT_MAX 4096
+
+// The verdict on one function, its reason in `why`.
+ProbeCan    probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *facts, char *why, size_t cap);
+const char *probe_can_name(ProbeCan can);       // "possible", "impossible", "not measured"
+const char *probe_product_name(ProbeProduct app);
+// How many functions of `app` got each verdict, indexed by ProbeCan.
+void        probe_apps_count(const ProbeFacts *facts, ProbeProduct app, unsigned counts[3]);
+// The report's section: a count per app, then one line per function. Returns the length.
+size_t      probe_apps_text(char *out, size_t cap, const ProbeFacts *facts);
+
+#ifdef __cplusplus
+}
+#endif

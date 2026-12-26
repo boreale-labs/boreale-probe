@@ -11,7 +11,7 @@
 
 A small homebrew that asks a console which of the system services the Boréale homebrews use it lets a program reach, and writes the answers to a log and a short report on the SD card. It opens on a list of trials, each with a box to tick, shows the results as they come in and ends on a summary. One source, two builds: the Switch and the Switch 2.
 
-It is a tool for testers and developers. Nothing installs it on its own, and [PlayGuard](https://github.com/boreale-labs/PlayGuard) and [Pulka](https://github.com/boreale-labs/Pulka) do not need it.
+It is a tool for testers and developers. No app installs it on its own, and none needs it: [PlayGuard](https://github.com/boreale-labs/PlayGuard) and [Pulka](https://github.com/boreale-labs/Pulka) offer it in their developer mode.
 
 [![status](https://img.shields.io/badge/release-coming_soon-lightgrey.svg)](https://github.com/boreale-labs/boreale-probe/releases)
 [![CI](https://github.com/boreale-labs/boreale-probe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/boreale-labs/boreale-probe/actions/workflows/ci.yml?query=branch%3Amain)

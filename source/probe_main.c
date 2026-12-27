@@ -1165,8 +1165,9 @@ static void t40_write_pin_direct(void)
 
 static bool sd_exists(const char *path);
 
+#define PLUGINS_DIR        "/kaihen/plugins"
+
 #ifdef __SWITCH2__
-#define PLUGINS_DIR       "/kaihen/plugins"
 // Each plugin is in a folder of its own and none starts with kaiHEN
 // ("auto_start": false): one that dies before kaiHEN reaches it would hold the
 // boot for ever. This program starts them, once the console is up.

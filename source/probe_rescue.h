@@ -17,7 +17,11 @@
 typedef enum {
     ProbeRescue_Unlock = 0,   // until the console sleeps, with the console's own PIN
     ProbeRescue_Delete,       // the parental controls, PIN included: cannot be undone
+    ProbeRescue_Check,        // nothing changed: says it runs and reads the controls
 } ProbeRescueAsk;
+
+// The line that answers a check. A plugin that does not know checks never writes it.
+#define PROBE_RESCUE_READY "check: ready"
 
 typedef struct {
     uint32_t (*pin_set)(void *ctx, bool *set);
@@ -28,8 +32,8 @@ typedef struct {
     void      *ctx;
 } ProbeRescueOps;
 
-// "delete" alone (blank space around it aside) deletes; anything else, an empty
-// file too, only unlocks.
+// "delete" alone (blank space around it aside) deletes and "check" alone checks;
+// anything else, an empty file too, only unlocks.
 ProbeRescueAsk probe_rescue_ask(const char *text, size_t len);
 // Whether the console ended up as asked, read back.
 bool probe_rescue_run(const ProbeRescueOps *ops, ProbeRescueAsk ask);
@@ -51,7 +55,8 @@ typedef struct {
     uint32_t (*pin_set)(void *ctx, bool *set);
     uint32_t (*unlocked)(void *ctx, bool *unlocked);
     uint32_t (*relock)(void *ctx);
-    bool     (*ask)(void *ctx);       // writes PROBE_RESCUE_FLAG, empty
+    bool     (*ask)(void *ctx, const char *word);   // clears the report, writes PROBE_RESCUE_FLAG
+    bool     (*answered)(void *ctx, const char *line);   // the report holds that line
     bool     (*pending)(void *ctx);   // the flag is still there
     bool     (*withdraw)(void *ctx);  // removes it
     void     (*wait)(void *ctx, unsigned ms);
@@ -60,4 +65,9 @@ typedef struct {
 } ProbeRescueTrialOps;
 
 ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops);
+// Whether the plugin runs now and reads the parental controls. Changes nothing.
+bool probe_rescue_ping(const ProbeRescueTrialOps *ops);
+// The plugin removes the PIN, and it reads back as gone. Only for a PIN the
+// probe set itself on a console that had no parental controls.
+bool probe_rescue_delete_trial(const ProbeRescueTrialOps *ops);
 const char *probe_rescued_name(ProbeRescued r);

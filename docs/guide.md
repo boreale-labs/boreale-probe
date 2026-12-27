@@ -160,7 +160,8 @@ come back by itself after a restart.
 ### The rescue plugin (Switch 2)
 
 The same download also holds `kaihen/plugins/boreale-rescue/`. **It does not
-start with kaiHEN**: **T41** starts it, and it stays until the console restarts.
+start with kaiHEN**: **T41** or the first write trial starts it, and it stays
+until the console restarts.
 It looks for one file every two seconds, and until that file is there it opens
 no service and touches nothing.
 
@@ -168,6 +169,7 @@ no service and touches nothing.
 |---|---|
 | empty, or anything else | Unlocks with the console's own PIN, until the console sleeps |
 | the word `delete`, alone | Deletes the parental controls, PIN included (1043). Cannot be undone |
+| the word `check`, alone | Changes nothing: reads the controls and answers `check: ready` |
 
 It removes the file before acting, so one file is one rescue, and writes what it
 did to `config/boreale/probe/rescue.txt`. The PIN is never written or logged.
@@ -176,14 +178,16 @@ did to `config/boreale/probe/rescue.txt`. The PIN is never written or logged.
 console. Use a plugin that serves the card over FTP or USB (MTP), set up
 beforehand, such as [sys-haze](https://github.com/ppkantorski/sys-haze) (USB).
 
-**What it cannot do.** It runs only from the T41 that started it until the
-console restarts or kaiHEN stops. Run T41 again after every restart; if the
+**What it cannot do.** It runs only from the start the probe asked for until
+the console restarts or kaiHEN stops. Run the probe again after every restart; if the
 parental controls stop you from getting there, the plugin cannot help.
 
 **Try it before you need it**: copy the plugin, then run **T41**. It starts the
 plugin, writes the file, waits for the console to unlock (`proven`), and locks
-it again. `no answer` means the plugin is not running. T41 does not try
-`delete`: T39 is the trial of that command. Nothing was run on a console yet.
+it again. `no answer` means the plugin is not running. `delete` is tried by T40
+when the console had no PIN. Nothing was run on a console yet. After replacing
+the plugin files, restart the console: an older one still running would take a
+`check` for an unlock, and no write would follow.
 
 **To remove it**, delete the folder `kaihen/plugins/boreale-rescue/` and restart
 the console.
@@ -400,8 +404,7 @@ Each one is ticked alone, after its own confirmation, for one run: it is never
 saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the
 screen. **ZR** asks for each of them in turn, so one run can do them all. T40
 runs first, then T41; after them the settings, from the most harmless to the most
-sensitive, then the plugin (T24) and what cannot be undone. If T41 was ticked and
-does not prove the rescue (with a PIN set), nothing else is written in that run.
+sensitive, then the plugin (T24) and what cannot be undone.
 
 | Id | What is changed, then put back | Command |
 |---|---|---|
@@ -414,12 +417,24 @@ does not prove the rescue (with a PIN set), nothing else is written in that run.
 | T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
 | T40 | The PIN set to 0000 without that screen, read back, then yours put back. With no PIN, 0000 is set and stays | 1203, 1208 |
 
-**Never locked out.** The only PIN the probe sets is **0000**, so that the
-controls can always be turned off by hand in the settings. A console may have no
-PIN and no parental controls: then **T40 sets 0000 and leaves it** (untried on a
-console); without it, nothing that restricts is written (VR, level, custom
-settings, play timer, unlock): the line says `blocked`. On T37's screen, type
-0000.
+**The rescue comes first** (Switch 2). Before each write, T24's and T38
+included, ticked alone or with **ZR**, the probe starts the rescue plugin if
+needed and asks it for a check: it has to say that it runs, sees the card and
+reads the parental controls. With a PIN, it also has to unlock once in the run
+(then the app locks again). With no PIN, none of that unlock or removal can be
+tried before T40 sets 0000: T40 then has the plugin remove it, reads back, and
+sets it again before anything restricts. If the plugin stops answering, nothing
+more is written, and a 0000 added in that run is removed by the app. T39 alone
+never waits for the plugin: it is a way out.
+
+**Never locked out.** The only PIN the probe sets is **0000**. **T39** removes
+the parental controls and that PIN from the probe itself, with no network and no
+phone app (untried on a console; a `RESCUE` file saying `delete` asks the same).
+Nintendo documents removing them in the console's settings too, which is not
+checked on an offline Switch 2. A console may have no PIN and no parental
+controls: then **T40 sets 0000 and leaves it** (untried on a console); without
+it, nothing that restricts is written (VR, level, custom settings, play timer,
+unlock): the line says `blocked`. On T37's screen, type 0000.
 
 T40 keeps the PIN read before in memory only, to put it back: it is never
 written to the card, logged or shown. 1203's input is not documented (PlayGuard

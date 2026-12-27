@@ -189,6 +189,7 @@ typedef struct {
     bool     stuck;         // the console does not lock again
     uint32_t pin_rc, unlock_rc;
     unsigned erased, unlocks, waited;
+    const char *word;
     char     said[1024];
 } Card;
 
@@ -197,7 +198,8 @@ static uint32_t c_unlocked(void *ctx, bool *u) { *u = ((Card *)ctx)->unlocked; r
 static uint32_t c_unlock(void *ctx) { Card *c = ctx; c->unlocks++; if (!c->unlock_rc && !c->deaf) c->unlocked = true; return c->unlock_rc; }
 static uint32_t c_erase(void *ctx) { Card *c = ctx; c->erased++; c->pin = false; return 0; }
 static uint32_t c_relock(void *ctx) { Card *c = ctx; if (!c->stuck) c->unlocked = false; return 0; }
-static bool c_ask(void *ctx) { ((Card *)ctx)->flag = true; return true; }
+static bool c_ask(void *ctx, const char *word) { Card *c = ctx; c->flag = true; c->word = word; c->said[0] = '\0'; return true; }
+static bool c_answered(void *ctx, const char *line) { return strstr(((Card *)ctx)->said, line) != NULL; }
 static bool c_pending(void *ctx) { return ((Card *)ctx)->flag; }
 static bool c_withdraw(void *ctx) { ((Card *)ctx)->flag = false; return true; }
 static void c_line(void *ctx, const char *text)
@@ -210,7 +212,13 @@ static void c_wait(void *ctx, unsigned ms)
 {
     Card *c = ctx;
     c->waited += ms;
-    if (c->running && c->flag && c->waited >= 2000) { c->flag = false; if (!c->deaf) c->unlocked = true; }
+    if (c->running && c->flag && c->waited % 2000 == 0) {
+        c->flag = false;
+        if (c->deaf) return;
+        if (!strcmp(c->word, "check")) c_line(c, PROBE_RESCUE_READY);
+        else if (!strcmp(c->word, "delete")) c->pin = false;
+        else c->unlocked = true;
+    }
 }
 
 static void rescues(void)
@@ -236,7 +244,7 @@ static void rescues(void)
     c = (Card){.pin = true, .pin_rc = 1};   // the way out is sent whatever can be read
     CHECK(!probe_rescue_run(&ops, ProbeRescue_Delete) && c.erased == 1);
 
-    const ProbeRescueTrialOps t = {c_pin_set, c_unlocked, c_relock, c_ask, c_pending, c_withdraw, c_wait, c_line, &c};
+    const ProbeRescueTrialOps t = {c_pin_set, c_unlocked, c_relock, c_ask, c_answered, c_pending, c_withdraw, c_wait, c_line, &c};
     c = (Card){.pin = true, .running = true};
     CHECK(probe_rescue_trial(&t) == ProbeRescued_Proven && !c.unlocked && !c.flag);
     c = (Card){.pin = true};
@@ -250,6 +258,26 @@ static void rescues(void)
     c = (Card){.pin = true, .unlocked = true};
     CHECK(probe_rescue_trial(&t) == ProbeRescued_Blocked && c.unlocked);
     CHECK(!strcmp(probe_rescued_name(ProbeRescued_Proven), "proven"));
+
+    // Before any write: it runs and reads, and nothing changes.
+    c = (Card){.pin = false, .running = true};
+    CHECK(probe_rescue_ping(&t) && !c.unlocked && !c.erased && !c.flag);
+    c = (Card){.pin = false};
+    CHECK(!probe_rescue_ping(&t) && !c.flag);
+    c = (Card){.running = true, .deaf = true};   // takes it, never answers: an older plugin
+    CHECK(!probe_rescue_ping(&t));
+    c = (Card){.pin = true, .running = true};
+    CHECK(probe_rescue_delete_trial(&t) && !c.pin);
+    c = (Card){.pin = true};
+    CHECK(!probe_rescue_delete_trial(&t) && c.pin && !c.flag);   // withdrawn: never run later
+    c = (Card){.pin = false, .running = true};
+    CHECK(!probe_rescue_delete_trial(&t) && !c.flag && !c.waited);
+
+    CHECK(probe_rescue_ask("check\n", 6) == ProbeRescue_Check);
+    c = (Card){.pin = false};
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Check) && strstr(c.said, PROBE_RESCUE_READY) && !c.unlocks && !c.erased);
+    c = (Card){.pin_rc = 1};
+    CHECK(!probe_rescue_run(&ops, ProbeRescue_Check) && !strstr(c.said, PROBE_RESCUE_READY));
 }
 
 int main(void)

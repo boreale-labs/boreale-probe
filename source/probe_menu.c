@@ -33,10 +33,10 @@
 #define ACTS_W_CLOCK "Moves the network clock 90 s ahead, then back. The console's time shows it for a moment."
 #define ACTS_W_UNLOCK "Unlocks parental controls with the PIN stored on the console, then locks again at once. The PIN is never shown or written down."
 #define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours, or locks a console that had none: type 0000, or leave with B."
-#define ACTS_W_PIN_DIRECT "Sets the PIN to 0000 without the system's screen. Yours is put back after. With NO PIN, 0000 is set and STAYS: turn the controls off in the settings with it."
-#define ACTS_W_RESCUE "Writes the RESCUE file, waits for the rescue plugin to unlock with the PIN, then locks again. Not run with no PIN; needs the plugin on the card. If it fails, the writes of this run are held."
+#define ACTS_W_PIN_DIRECT "The rescue plugin must answer first. Sets the PIN to 0000; yours is put back after. With NO PIN: 0000 is set, the plugin removes it to prove it can, then 0000 is set again and STAYS (T39 removes it)."
+#define ACTS_W_RESCUE "The rescue plugin unlocks with the PIN, then the app locks again. With no PIN it only has to answer. It must answer before every write, this trial ticked or not; if not, nothing more is written."
 #define ACTS_W_UNPAIR "Unlinks the phone app from this console. Nothing here can link it again, and Nintendo says unlinking removes the console's restrictions too."
-#define ACTS_W_DELETE "Deletes every parental control and the PIN, as the system settings do. Nothing here can put them back: you would set them up again."
+#define ACTS_W_DELETE "Deletes every parental control and the PIN, as the system settings do. Nothing here can put them back: you would set them up again. It also removes a 0000 set by T40."
 #define ACTS_LINK \
     "Takes this console off its Wi-Fi for a few minutes: no internet, no FTP, no Home Assistant. Two consoles needed, one on T22 and one on T23. "\
     "It moves 256 MiB each way, twice, keeps nothing, then closes the link and checks that the Wi-Fi is back. Do not press HOME meanwhile."

@@ -4,11 +4,12 @@
 #
 # out/plugin/ is what to copy to the root of the SD card:
 # kaihen/plugins/{boreale-probe.nso, boreale-rescue.nso} and
-# kaihen/plugins/boreale-probe/flags/manual.flag.
-# The .nso sit at the top of kaihen/plugins/: kaiHEN 20261201.1 loads nothing
-# else. A newer build moves each into its own folder, where manual.flag keeps the
-# probe's from starting at boot; 20261201.1 starts both, and each leaves alone a
-# card without its request file.
+# kaihen/plugins/boreale-probe/{toolbox.json, flags/manual.flag}.
+# The .nso sit at the top of kaihen/plugins/: kaiHEN up to 20261201.1 (and the
+# SeanHeuc fork up to 20261208.1) loads nothing else. A newer one moves each into
+# the folder of its name, where the probe's is kept from starting at boot by
+# "auto_start": false (SeanHeuc 20261219.1) or by manual.flag (upstream's main).
+# An older one starts it too, and it leaves alone a card without its request.
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
 endif
@@ -45,7 +46,7 @@ LIBS    := -lkaihen_plugin -lounce_core -lm
 ROFILES := $(filter-out $(BUILD)/main.o,$(OFILES)) $(BUILD)/rescue_main.o $(BUILD)/probe_rescue.o
 
 .PHONY: all
-all: $(NSO) $(FLAG) $(RNSO)
+all: $(NSO) $(FLAG) $(PLUGS)/boreale-probe/toolbox.json $(RNSO)
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
@@ -58,6 +59,9 @@ $(NSO): $(BUILD)/boreale-probe.elf | $(PLUGS)
 
 $(FLAG): | $(PLUGS)
 	mkdir -p $(dir $@) && : > $@
+
+$(PLUGS)/boreale-probe/toolbox.json: toolbox.json | $(FLAG)
+	cp $< $@
 
 $(BUILD)/rescue_main.o: rescue/main.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@

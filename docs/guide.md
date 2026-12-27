@@ -134,11 +134,12 @@ T38 and T39 are never asked of the plugin.
 **Try the probe alone first.** Then:
 
 1. Unzip onto the root of the SD card. You get `kaihen/plugins/boreale-probe.nso`
-   and `boreale-rescue.nso` ([below](#the-rescue-plugin-switch-2)), and
-   `kaihen/plugins/boreale-probe/flags/manual.flag`. The `.nso` go at the top of
-   `kaihen/plugins/`: kaiHEN 20261201.1 loads nothing from a folder. A newer
-   build moves each into a folder of its name, and `manual.flag` keeps the
-   probe's from starting at boot.
+   and `boreale-rescue.nso` ([below](#the-rescue-plugin-switch-2)), and the folder
+   `kaihen/plugins/boreale-probe/` (`toolbox.json`, `flags/manual.flag`). The
+   `.nso` go at the top of `kaihen/plugins/`, which every kaiHEN loads; a recent
+   one (SeanHeuc 20261219.1) then moves each into the folder of its name. The
+   probe's plugin does not start at boot there; on an older kaiHEN it does, and
+   leaves at once. `kaihen/plugin-status.txt` says what was started.
 2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
 3. The **Apps** tab shows each function from the app and, on a chip, from the
    plugin. The report ends with the same, side by side.
@@ -148,7 +149,7 @@ removes that file before anything else, so one request is one run. A step that
 once did not come back is written down and never tried again; delete
 `plugin-switch2.txt` to try it again.
 
-kaiHEN 20261201.1 cannot start a plugin from a homebrew, and T24 says so. The
+An older kaiHEN (20261201.1) cannot start a plugin from a homebrew, and T24 says so. The
 request then stays on the card: restart kaiHEN, which runs the plugin, then run
 T24 again to read the result.
 

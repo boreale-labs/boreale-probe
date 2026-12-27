@@ -172,7 +172,7 @@ did to `config/boreale/probe/rescue.txt`. The PIN is never written or logged.
 
 **Put the file there without taking the card out**: removing it restarts the
 console. Use a plugin that serves the card over FTP or USB (MTP), set up
-beforehand.
+beforehand, such as [sys-haze](https://github.com/ppkantorski/sys-haze) (USB).
 
 **What it cannot do.** It runs only while kaiHEN does. After a restart or a
 crash it is gone until kaiHEN is started again; if the parental controls stop you

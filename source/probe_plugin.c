@@ -7,7 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const READ_KEYS[ProbeFact_Count] = {"parental", "timer", "play-log", "apps", "ncm", "spl", "display", "https", "lantern", "mqtt", "sdfile"};
+static const char *const READ_KEYS[ProbeFact_Count] = {"parental", "timer", "play-log", "apps", "ncm", "spl", "display", "https", "lantern", "mqtt", "sdfile",
+    "album", "saves", "clock", "w-rating", "w-vr", "w-level", "w-custom", "w-alarm", "w-counter", "w-timer", "w-clock",
+    "w-unlock", "w-pin"};
 
 const char *probe_plugin_read_key(ProbeFactId id)
 {
@@ -47,6 +49,11 @@ static void take(ProbePlugin *out, const char *key, const char *value)
     } else if (!strncmp(key, "read:", 5)) {
         for (int i = 0; i < ProbeFact_Count; i++)
             if (!strcmp(key + 5, READ_KEYS[i])) out->reads[i] = read_value(value);
+    } else if (!strncmp(key, "write:", 6)) {
+        for (int i = 0; i < ProbeWrite_Count; i++) {
+            if (strcmp(key + 6, PROBE_WRITES[i].key)) continue;
+            out->written[i] = probe_written_from(value);
+        }
     }
     // The answer of the step being tried: it came back.
     if (!strcmp(key, out->crashed)) out->crashed[0] = '\0';
@@ -99,6 +106,12 @@ void probe_plugin_facts(const ProbePlugin *plugin, ProbeFacts *out)
     out->services = plugin->services;
     out->count = plugin->service_count;
     memcpy(out->reads, plugin->reads, sizeof(out->reads));
+    for (int i = 0; i < ProbeWrite_Count; i++) {
+        if (plugin->written[i] == ProbeWritten_NotRun) continue;
+        const ProbeWriteResult r = {plugin->written[i], 0,
+                                    plugin->written[i] == ProbeWritten_Blocked ? "blocked, see the plugin's file" : NULL};
+        probe_facts_write(out, (ProbeWriteId)i, &r);
+    }
 }
 
 static void put(char *out, size_t cap, size_t *len, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
@@ -165,4 +178,38 @@ size_t probe_plugin_compare(char *out, size_t cap, const ProbeFacts *app, const 
         put(out, cap, &len, "  %-24s %-12s | %-12s %s\n", f->key, probe_can_name(a), probe_can_name(p), why_plugin);
     }
     return len;
+}
+
+size_t probe_plugin_arm_text(char *out, size_t cap, unsigned mask)
+{
+    size_t len = 0;
+    put(out, cap, &len, "1\n");
+    const char *sep = "writes=";
+    for (int i = 0; i < ProbeWrite_Count; i++) {
+        if (!(mask >> i & 1u)) continue;
+        put(out, cap, &len, "%s%s", sep, PROBE_WRITES[i].key);
+        sep = ",";
+    }
+    if (mask) put(out, cap, &len, "\n");
+    return len;
+}
+
+unsigned probe_plugin_arm_writes(const char *text, size_t len)
+{
+    unsigned mask = 0;
+    for (size_t at = 0; text && at < len;) {
+        const char *end = memchr(text + at, '\n', len - at);
+        const size_t n = end ? (size_t)(end - (text + at)) : len - at;
+        if (n > 7 && !strncmp(text + at, "writes=", 7)) {
+            for (size_t k = 7; k < n;) {
+                size_t j = k;
+                while (j < n && text[at + j] != ',') j++;
+                for (int i = 0; i < ProbeWrite_Count; i++)
+                    if (strlen(PROBE_WRITES[i].key) == j - k && !memcmp(PROBE_WRITES[i].key, text + at + k, j - k)) mask |= 1u << i;
+                k = j + 1;
+            }
+        }
+        at += n + 1;
+    }
+    return mask;
 }

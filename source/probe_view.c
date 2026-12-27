@@ -233,8 +233,8 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         const int y = TOP + 12 + at * ROW_H;
         checkbox(canvas, LIST_X + 28, y + 4, on, t->locked);
         say(canvas, title, LIST_X + 62, y + 4, t->id, 15, on ? C_TEAL : C_FAINT);
-        const char *tag = probe_mask_has(crashed, i) ? "fell last run" : probe_test_network(i) ? "network" : t->warning ? "acts" : t->person ? "needs you" : NULL;
-        const uint32_t tag_color = probe_mask_has(crashed, i) ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
+        const char *tag = probe_mask_has(crashed, i) ? "fell last run" : probe_test_network(i) ? "network" : t->writes ? "writes" : t->warning ? "acts" : t->person ? "needs you" : NULL;
+        const uint32_t tag_color = probe_mask_has(crashed, i) || t->writes ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
         int room = LIST_W - 122 - 28;
         if (tag) {
             const int w = font_width(font, tag, 13) + 20;
@@ -257,7 +257,7 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         right(canvas, font, SIDE_X + SIDE_W - 24, TOP + 34, probe_mask_has(mask, cursor) ? "ticked" : "not ticked", 14, C_MUTED);
         int y = wrapped(canvas, title, SIDE_X + 24, TOP + 70, SIDE_W - 48, t->title, 17, C_TEXT) + 8;
         int cx = SIDE_X + 24;
-        cx += chip(canvas, font, cx, y, probe_test_network(cursor) ? "uses the network" : t->warning ? "acts on the console" : "read only", t->warning ? C_AMBER : C_TEAL) + 8;
+        cx += chip(canvas, font, cx, y, probe_test_network(cursor) ? "uses the network" : t->writes ? "writes a setting" : t->warning ? "acts on the console" : "read only", t->writes ? C_CORAL : t->warning ? C_AMBER : C_TEAL) + 8;
         if (t->locked) chip(canvas, font, cx, y, "always runs", C_MUTED);
         else if (t->person) chip(canvas, font, cx, y, "needs you", C_BLUE);
         y += 36;
@@ -297,12 +297,14 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
     const int w = 780, h = 340, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
     dialog(canvas, x, y, w, h, C_AMBER);
     const bool net = probe_test_network(index);
-    say(canvas, title, x + 32, y + 24, net ? "This one uses the Internet" : "This one is not a read", 24, C_AMBER);
+    const bool writes = PROBE_TESTS[index].writes;
+    const bool keeps = !strcmp(PROBE_TESTS[index].id, "T37");   // the one that nothing can undo for you
+    say(canvas, title, x + 32, y + 24, net ? "This one uses the Internet" : writes ? "This one WRITES on the console" : "This one is not a read", 24, writes ? C_CORAL : C_AMBER);
     char what[160];
     snprintf(what, sizeof(what), "%s  %s", PROBE_TESTS[index].id, PROBE_TESTS[index].title);
     fit(canvas, font, x + 32, y + 64, w - 64, what, 15, C_MUTED);
     const int ty = wrapped(canvas, font, x + 32, y + 102, w - 64, PROBE_TESTS[index].warning, 16, C_TEXT);
-    wrapped(canvas, font, x + 32, ty + 10, w - 64, net ? "The report holds no address, no network or server name and no password. Leave it unticked to stay offline." : "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
+    wrapped(canvas, font, x + 32, ty + 10, w - 64, net ? "The report holds no address, no network or server name and no password. Leave it unticked to stay offline." : keeps ? "It was never run on a Switch 2. If you are not sure of the PIN you would type, leave it unticked." : writes ? "Never run on a Switch 2. The log says each call before it is made. If it stops, do not switch it on again blindly: read the log." : "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
     int hx = x + 32;
     hint(canvas, font, &hx, y + h - 48, "A", "tick it for this run");
     hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");
@@ -423,8 +425,21 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 
 #define APP_W 592
 #define APP_ROW 35
+#define APP_ROWS 14
 
-void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin)
+size_t probe_view_apps_scroll_max(void)
+{
+    size_t most = 0;
+    for (int app = 0; app < ProbeProduct_Count; app++) {
+        size_t rows = 0;
+        for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) rows += PROBE_FEATURES[i].app == (ProbeProduct)app;
+        if (rows > most) most = rows;
+    }
+    return most > APP_ROWS ? most - APP_ROWS : 0;
+}
+
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin,
+                     size_t scroll)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
@@ -443,10 +458,16 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
         else snprintf(sum, sizeof(sum), "no run yet");
         right(canvas, font, x + APP_W - 20, TOP + 19, sum, 13, C_MUTED);
 
+        size_t total = 0;
+        for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) total += PROBE_FEATURES[i].app == (ProbeProduct)app;
+        const size_t skip = total <= APP_ROWS ? 0 : scroll < total - APP_ROWS ? scroll : total - APP_ROWS;
         int y = TOP + 46;
+        size_t row = 0;
         for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) {
             const ProbeFeature *f = &PROBE_FEATURES[i];
             if (f->app != (ProbeProduct)app) continue;
+            const size_t at = row++;
+            if (at < skip || at >= skip + APP_ROWS) continue;
             char why[PROBE_WHY_MAX];
             const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
             const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
@@ -468,6 +489,7 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
     foot(canvas);
     int hx = 40;
     hint(canvas, font, &hx, FOOT_Y, "L R", "tabs");
+    if (probe_view_apps_scroll_max()) hint(canvas, font, &hx, FOOT_Y, "▲▼", "scroll");
     hint(canvas, font, &hx, FOOT_Y, "B", "back");
     char note[PROBE_WHY_MAX + 80] = "What the console lets a program do, not what each app supports.";
     if (facts) {

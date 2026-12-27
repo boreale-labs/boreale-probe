@@ -18,7 +18,7 @@ extern "C" {
 
 // ---- the trials ----
 
-#define PROBE_TEST_MAX 24
+#define PROBE_TEST_MAX 32
 
 typedef struct {
     const char *id;         // "T1"
@@ -29,10 +29,12 @@ typedef struct {
     bool        default_on; // ticked when no selection was saved
     bool        person;     // waits for someone at the console to press something
     bool        ask_each;   // T22, T23: ticked only through the confirmation, for one run, one of them at a time
+    bool        writes;     // T31 to T37 change a setting: ticked only through the confirmation, for one run
 } ProbeTestInfo;
 
 // In the order the probe runs them: cheap and inert first, the ones that act
-// (T24, T20 to T23, T26 the display and T29 the SD card) and the long watch last. A trial that acts has a `warning`; it is
+// (T24, T20 to T23, T26 the display, T29 the SD card and T31 to T37 the writes, from the
+// most harmless to the most sensitive) and the long watch last. A trial that acts has a `warning`; it is
 // never ticked by default and never restored from the selection file.
 extern const ProbeTestInfo PROBE_TESTS[];
 extern const size_t        PROBE_TEST_COUNT;
@@ -53,7 +55,7 @@ ProbeMask probe_mask_reads(void);                    // every trial that does no
 ProbeMask probe_mask_toggle(ProbeMask mask, size_t index);   // a locked trial stays on
 // Ticks a trial that was confirmed; two `ask_each` trials exclude each other (one console, one end of the link).
 ProbeMask probe_mask_confirmed(ProbeMask mask, size_t index);
-// `mask` without the `ask_each` trials: what a list, a resumed run or a run without a screen may start from.
+// `mask` without the `ask_each` and `writes` trials: what a list, a resumed run or a run without a screen may start from.
 ProbeMask probe_mask_unasked(ProbeMask mask);
 bool      probe_mask_has(ProbeMask mask, size_t index);
 unsigned  probe_mask_count(ProbeMask mask);
@@ -65,7 +67,7 @@ ProbeMask probe_mask_for(ProbeMask mask, ProbeHost host);   // without what does
 //     schema=1
 //     tests=T1,T2,T3     the reads to run; the ones that act are never read back
 //     acts=T20           trials that act, for a run with no screen only: writing it is the consent
-//                        (T22 and T23 are not read here: they are only confirmed on the screen)
+//                        (T22, T23 and the writes are not read here: they are only confirmed on the screen)
 //     ui=auto            auto (screen unless the last start froze), on, off
 //
 // Absent, unreadable or of a newer schema: the defaults, and the file is never

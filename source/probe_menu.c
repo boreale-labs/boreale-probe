@@ -21,32 +21,50 @@
     "Writes a test file of up to 512 MB in the probe's folder, reads it back and erases it, keeping 1 GB free. It also sizes an empty file at 4 GB to learn the card's format. No other file is touched. B stops it."
 #define ACTS_PLUGIN \
     "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
+// The writes (probe_write.h). Each one: the value is read and saved on the card,
+// written back as it is, changed, then put back, and read back every time.
+#define W_HOW " The value in place is saved on the card, written back as it is, changed, then put back. A console that refuses stops it at the first write."
+#define ACTS_W_RATING "Changes the rating body, then the VR restriction, for a second each." W_HOW
+#define ACTS_W_LEVEL "Changes the restriction level, then the custom age, for a second each: restrictions differ meanwhile." W_HOW
+#define ACTS_W_ALARM "Turns the time-is-up alarm the other way, then starts and stops the play timer. Left alone while the timer counts." W_HOW
+#define ACTS_W_TIMER "Rewrites the play timer's block, changing the limit of the day after tomorrow only. Needs a PIN; left alone while the timer counts." W_HOW
+#define ACTS_W_CLOCK "Moves the network clock 90 s ahead, then back. The console's time shows it for a moment."
+#define ACTS_W_UNLOCK "Unlocks parental controls with the PIN stored on the console, then locks again at once. The PIN is never shown or written down."
+#define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours and nothing can put the old one back: remember it, or leave with B."
 #define ACTS_LINK \
     "Takes this console off its Wi-Fi for a few minutes: no internet, no FTP, no Home Assistant. Two consoles needed, one on T22 and one on T23. "\
     "It moves 256 MiB each way, twice, keeps nothing, then closes the link and checks that the Wi-Fi is back. Do not press HOME meanwhile."
 
 const ProbeTestInfo PROBE_TESTS[] = {
-    {"T0",  "Context: firmware, model, SD folders, how it was started",       NULL, 0,  true,  true,  false, false},
-    {"T1",  "Services a session opens on, and the verdict GO / NO-GO",        NULL, 2,  false, true,  false, false},
-    {"T2",  "Parental controls: the read commands, raw",                      NULL, 1,  false, true,  false, false},
-    {"T4",  "Play timer: limit, remaining time, state",                       NULL, 1,  false, true,  false, false},
-    {"T3",  "Play log: the newest entries",                                   NULL, 1,  false, true,  false, false},
-    {"T14", "Installed applications: id, name, flags",                        NULL, 2,  false, true,  false, false},
-    {"T25", "Games' content database and key service (ncm, spl:mig)",        NULL, 1,  false, true,  false, false},
-    {"T12", "Cores, priorities, memory, largest block",                       NULL, 1,  false, true,  false, false},
-    {"T17", "Which game runs, by every source an NRO can ask",                NULL, 1,  false, true,  false, false},
-    {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false},
-    {"T19", "/kaihen/plugin-status.txt and the plugins HEN lists",            NULL, 1,  false, true,  false, false},
-    {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false},
-    {"T27", "Parental controls: every known read, forced",              NULL, 2,  false, false, false, false},
-    {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false},
-    {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
-    {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false},
-    {"T28", "Network: HTTPS, a Lantern server, your MQTT broker",            ACTS_NET,  30, false, false, false, false},
-    {"T29", "SD card: a large file written, read back, erased",         ACTS_SD,   40, false, false, false, false},
-    {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},
-    {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true},
-    {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false},
+    {"T0",  "Context: firmware, model, SD folders, how it was started",       NULL, 0,  true,  true,  false, false, false},
+    {"T1",  "Services a session opens on, and the verdict GO / NO-GO",        NULL, 2,  false, true,  false, false, false},
+    {"T2",  "Parental controls: the read commands, raw",                      NULL, 1,  false, true,  false, false, false},
+    {"T4",  "Play timer: limit, remaining time, state",                       NULL, 1,  false, true,  false, false, false},
+    {"T3",  "Play log: the newest entries",                                   NULL, 1,  false, true,  false, false, false},
+    {"T14", "Installed applications: id, name, flags",                        NULL, 2,  false, true,  false, false, false},
+    {"T25", "Games' content database and key service (ncm, spl:mig)",        NULL, 1,  false, true,  false, false, false},
+    {"T30", "Album, saves and clocks: counts and states",                NULL, 2,  false, true,  false, false, false},
+    {"T12", "Cores, priorities, memory, largest block",                       NULL, 1,  false, true,  false, false, false},
+    {"T17", "Which game runs, by every source an NRO can ask",                NULL, 1,  false, true,  false, false, false},
+    {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false, false},
+    {"T19", "/kaihen/plugin-status.txt and the plugins HEN lists",            NULL, 1,  false, true,  false, false, false},
+    {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false, false},
+    {"T27", "Parental controls: every known read, forced",              NULL, 2,  false, false, false, false, false},
+    {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false, false},
+    {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false, false},
+    {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false, false},
+    {"T28", "Network: HTTPS, a Lantern server, your MQTT broker",            ACTS_NET,  30, false, false, false, false, false},
+    {"T29", "SD card: a large file written, read back, erased",         ACTS_SD,   40, false, false, false, false, false},
+    {"T31", "WRITE: rating body and VR restriction",                  ACTS_W_RATING,  6, false, false, false, false, true},
+    {"T32", "WRITE: restriction level and custom settings",           ACTS_W_LEVEL,   8, false, false, false, false, true},
+    {"T33", "WRITE: time-is-up alarm and timer counter",              ACTS_W_ALARM,   6, false, false, false, false, true},
+    {"T34", "WRITE: daily limits, bedtime and mode",                  ACTS_W_TIMER,   4, false, false, false, false, true},
+    {"T35", "WRITE: the network clock",                               ACTS_W_CLOCK,   4, false, false, false, false, true},
+    {"T36", "WRITE: unlock with your PIN, then lock again",           ACTS_W_UNLOCK,  5, false, false, false, false, true},
+    {"T37", "WRITE: the system's screen that sets the PIN",           ACTS_W_PIN,    60, false, false, true,  false, true},
+    {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},
+    {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},
+    {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false, false},
 };
 const size_t PROBE_TEST_COUNT = sizeof(PROBE_TESTS) / sizeof(PROBE_TESTS[0]);
 
@@ -115,14 +133,17 @@ ProbeMask probe_mask_toggle(ProbeMask mask, size_t index)
 ProbeMask probe_mask_unasked(ProbeMask mask)
 {
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++)
-        if (PROBE_TESTS[i].ask_each) mask &= ~((ProbeMask)1u << i);
+        if (PROBE_TESTS[i].ask_each || PROBE_TESTS[i].writes) mask &= ~((ProbeMask)1u << i);
     return mask;
 }
 
 ProbeMask probe_mask_confirmed(ProbeMask mask, size_t index)
 {
     if (index >= PROBE_TEST_COUNT) return mask;
-    if (PROBE_TESTS[index].ask_each) mask = probe_mask_unasked(mask);
+    if (PROBE_TESTS[index].ask_each) {
+        for (size_t i = 0; i < PROBE_TEST_COUNT; i++)
+            if (PROBE_TESTS[i].ask_each) mask &= ~((ProbeMask)1u << i);
+    }
     return mask | (ProbeMask)1u << index;
 }
 
@@ -167,7 +188,7 @@ static ProbeMask parse_tests(const char *value, bool acts)
             if (n) {
                 id[n] = '\0';
                 const size_t i = probe_test_index(id);
-                if (i < PROBE_TEST_COUNT && probe_test_acts(i) == acts && !PROBE_TESTS[i].ask_each) m |= (ProbeMask)1u << i;   // tests=: never one that acts; acts=: only those, but for T22 and T23
+                if (i < PROBE_TEST_COUNT && probe_test_acts(i) == acts && !PROBE_TESTS[i].ask_each && !PROBE_TESTS[i].writes) m |= (ProbeMask)1u << i;   // tests=: never one that acts; acts=: only those, but for T22, T23 and the writes
                 n = 0;
             }
             if (*p == '\0') break;

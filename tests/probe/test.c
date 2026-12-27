@@ -717,7 +717,7 @@ static void test_view(void)
         CHECK(hash_canvas(&c) != on_lines);
         static const char *const LEVELS[] = {"Error", "Warning", "Info", "Debug", "Verbose"};
         // What the apps could do: before any run, then with a mix of answers.
-        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL, NULL);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL, NULL, 0);
         const unsigned long none = hash_canvas(&c);
         static ProbeService svc[64];
         for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) svc[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
@@ -728,7 +728,7 @@ static void test_view(void)
         facts.reads[ProbeFact_PlayLog].state = ProbeRead_Ok;
         facts.reads[ProbeFact_AppList].state = ProbeRead_Ok;
         facts.reads[ProbeFact_PlayTimer].state = ProbeRead_Ok;
-        probe_view_apps(&c, &font, "switch2", "1.2.3", &facts, NULL);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &facts, NULL, 0);
         CHECK(hash_canvas(&c) != none);
         snprintf(name, sizeof(name), "apps%s", sfx);
         save_ppm(&c, name);
@@ -737,7 +737,7 @@ static void test_view(void)
         ProbeFacts from = facts;
         from.from_plugin = true;
         from.reads[ProbeFact_PctlRead].state = ProbeRead_Ok;
-        probe_view_apps(&c, &font, "switch2", "1.2.3", &facts, &from);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &facts, &from, 0);
         CHECK(hash_canvas(&c) != alone);
         snprintf(name, sizeof(name), "apps-plugin%s", sfx);
         save_ppm(&c, name);
@@ -746,7 +746,7 @@ static void test_view(void)
         const ProbeNetResult net = {.https = ProbeHttps_Ok, .kbps = 24300, .lantern = ProbeLantern_Found, .servers = 1,
                                     .mqtt = ProbeMqtt_NotSet, .system_online = true};
         probe_facts_network(&networked, &net);
-        probe_view_apps(&c, &font, "switch2", "1.2.3", &networked, NULL);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &networked, NULL, 0);
         snprintf(name, sizeof(name), "apps-network%s", sfx);
         save_ppm(&c, name);
         probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T28"), (float)probe_test_index("T28"), NULL);
@@ -755,8 +755,30 @@ static void test_view(void)
         probe_view_confirm(&c, &font, probe_test_index("T28"));
         snprintf(name, sizeof(name), "confirm-network%s", sfx);
         save_ppm(&c, name);
-        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL, NULL);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", NULL, NULL, 0);
         snprintf(name, sizeof(name), "apps-empty%s", sfx);
+        save_ppm(&c, name);
+        // The writes: the list, their confirmations, and what they prove.
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T34"), (float)probe_test_index("T34"), NULL);
+        snprintf(name, sizeof(name), "menu-writes%s", sfx);
+        save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T34"));
+        snprintf(name, sizeof(name), "confirm-write%s", sfx);
+        save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T37"));
+        snprintf(name, sizeof(name), "confirm-pin%s", sfx);
+        save_ppm(&c, name);
+        ProbeFacts written = facts;
+        probe_facts_write(&written, ProbeWrite_Rating, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
+        probe_facts_write(&written, ProbeWrite_Vr, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
+        probe_facts_write(&written, ProbeWrite_Level, &(ProbeWriteResult){ProbeWritten_Refused, 0xF601, NULL});
+        probe_facts_write(&written, ProbeWrite_Timer, &(ProbeWriteResult){ProbeWritten_Blocked, 0, "the timer counts: unlock it first"});
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &written, NULL, 0);
+        snprintf(name, sizeof(name), "apps-writes%s", sfx);
+        save_ppm(&c, name);
+        CHECK(probe_view_apps_scroll_max() > 0);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &written, NULL, probe_view_apps_scroll_max());
+        snprintf(name, sizeof(name), "apps-end%s", sfx);
         save_ppm(&c, name);
 
         probe_view_picker(&c, &font, "Level shown", LEVELS, 5, 4);
@@ -1027,7 +1049,18 @@ static void test_apps(void)
     CHECK(can("playguard.games", &f, why) == ProbeCan_Yes && strstr(why, "T14"));
     CHECK(can("pulka.comm", &f, why) == ProbeCan_Yes && strstr(why, "T2"));
     for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
-        if (PROBE_FEATURES[i].writes) CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) != ProbeCan_Yes);
+        if (PROBE_FEATURES[i].writes && PROBE_FEATURES[i].read < ProbeFact_WRating)
+            CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) != ProbeCan_Yes);
+    // A write is possible only once its trial changed the setting and put it back.
+    CHECK(can("playguard.timer-write", &f, why) == ProbeCan_Yes && strstr(why, "T34 changed it"));
+    probe_facts_write(&f, ProbeWrite_Vr, &(ProbeWriteResult){ProbeWritten_Ignored, 0, NULL});
+    CHECK(can("playguard.rating-write", &f, why) == ProbeCan_No && strstr(why, "not kept"));
+    probe_facts_write(&f, ProbeWrite_Level, &(ProbeWriteResult){ProbeWritten_Refused, 0xF601, NULL});
+    CHECK(can("playguard.parental-write", &f, why) == ProbeCan_No && strstr(why, "0x0000F601"));
+    probe_facts_write(&f, ProbeWrite_Timer, &(ProbeWriteResult){ProbeWritten_Blocked, 0, "no PIN is set"});
+    CHECK(can("playguard.timer-write", &f, why) == ProbeCan_NotMeasured && strstr(why, "no PIN"));
+    CHECK(can("playguard.parental-delete", &f, why) == ProbeCan_NotMeasured && strstr(why, "cannot be undone"));
+    for (int i = 0; i < ProbeFact_Count; i++) f.reads[i] = (ProbeRead){ProbeRead_Ok, 0, NULL};
 
     // The screens, and the functions that need two readings.
     CHECK(can("pulka.screen", &f, why) == ProbeCan_Yes && strstr(why, "T26 drew it"));
@@ -1052,12 +1085,11 @@ static void test_apps(void)
     f.services = NULL;
     f.count    = 0;
     CHECK(can("playguard.timer-read", &f, NULL) == ProbeCan_Yes);
-    CHECK(can("playguard.timer-write", &f, NULL) == ProbeCan_NotMeasured);
+    CHECK(can("playguard.games-delete", &f, NULL) == ProbeCan_NotMeasured);
 
-    // A failed reading: impossible, with its code or its note, writes included.
+    // A failed reading: impossible, with its code or its note.
     f.reads[ProbeFact_PlayTimer] = (ProbeRead){ProbeRead_Failed, 0xf601, NULL};
     CHECK(can("playguard.timer-read", &f, why) == ProbeCan_No && strstr(why, "T4") && strstr(why, "0x0000F601"));
-    CHECK(can("playguard.timer-write", &f, NULL) == ProbeCan_No);
     f.reads[ProbeFact_PlayTimer] = (ProbeRead){ProbeRead_Failed, 0, "firmware older than 21.0.0"};
     CHECK(can("playguard.timer-read", &f, why) == ProbeCan_No && strstr(why, "21.0.0"));
 
@@ -1772,8 +1804,42 @@ static void test_sd(void)
     free(data);
 }
 
+// The write trials: never ticked by anything but their own confirmation.
+static void test_writes(void)
+{
+    ProbeMask all = 0;
+    for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!PROBE_TESTS[i].writes) continue;
+        CHECK(probe_test_acts(i) && !PROBE_TESTS[i].default_on && !PROBE_TESTS[i].locked && !PROBE_TESTS[i].ask_each);
+        all |= (ProbeMask)1u << i;
+    }
+    CHECK(probe_mask_count(all) == 7);
+    CHECK(!(probe_mask_defaults() & all) && !(probe_mask_reads() & all) && !probe_mask_unasked(all));
+    ProbeConf c;
+    const char *conf = "schema=1\ntests=T31,T32\nacts=T31,T34,T37\n";
+    probe_conf_parse(&c, conf, strlen(conf));
+    CHECK(!(c.mask & all) && !(c.acts & all));
+    ProbeMask m = probe_mask_confirmed(0, probe_test_index("T31"));
+    m = probe_mask_confirmed(m, probe_test_index("T34"));
+    CHECK(probe_mask_count(m) == 2);
+
+    char arm[128];
+    const unsigned asked = 1u << ProbeWrite_Level | 1u << ProbeWrite_Timer;
+    const size_t n = probe_plugin_arm_text(arm, sizeof(arm), asked);
+    CHECK(!strcmp(arm, "1\nwrites=level,timer\n") && probe_plugin_arm_writes(arm, n) == asked);
+    CHECK(probe_plugin_arm_writes("1\n", 2) == 0 && probe_plugin_arm_writes(NULL, 0) == 0);
+
+    const char *file = "schema=1\nwrite:level=refused\nwrite:timer=proven\nend=1\n";
+    static ProbePlugin plugin;
+    probe_plugin_parse(file, strlen(file), &plugin);
+    static ProbeFacts facts;
+    probe_plugin_facts(&plugin, &facts);
+    CHECK(facts.reads[ProbeFact_WLevel].state == ProbeRead_Failed && facts.reads[ProbeFact_WTimer].state == ProbeRead_Ok);
+}
+
 int main(void)
 {
+    test_writes();
     test_network();
     test_lines();
     test_levels();

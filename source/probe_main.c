@@ -1,8 +1,8 @@
 // The console probe: a homebrew that asks the console what PlayGuard needs and
 // writes the answers, as text, to the SD card (workbench#1048, plan
-// plans/playguard/etude-switch2-2026-12-18.md, lot K3). Read only: it opens
-// and closes sessions and calls the read commands PlayGuard already makes;
-// no setter, no PIN, no NAND write. Built twice from this file: for the
+// plans/playguard/etude-switch2-2026-12-18.md, lot K3). It reads by default: it
+// opens and closes sessions and calls read commands. The write trials, T31 to
+// T37, are ticked one by one for one run (probe_write.h). Built twice from this file: for the
 // Switch (libnx; also the control run on a Switch 1) and for the Switch 2
 // (libounce, __SWITCH2__), see docs/guide.md.
 //
@@ -17,6 +17,7 @@
 // leaves the log up to the call that did it: the last "begin" has no "end".
 //
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,8 @@
 #include "probe_netcheck.h"
 #include "probe_sd.h"
 #include "probe_plugin.h"
+#include "probe_reads_nx.h"
+#include "probe_write_nx.h"
 #include "probe_text.h"
 #include "probe_update.h"
 #include "probe_scene.h"
@@ -80,7 +83,7 @@
 #define REPORT_STAMPED LOG_DIR "/probe-" PROBE_FLAVOR "-%s.report.txt"
 
 #define WATCH_SECONDS 45   // T13: how long the app is watched for focus and mode changes
-#define REPORT_MAX    16000
+#define REPORT_MAX    26000
 #define EVENTS_SHOWN  24   // T3: the newest play-log entries listed
 #define GAMES_SHOWN   12   // T14: installed applications listed
 
@@ -248,6 +251,8 @@ static bool start_font(void)
 
 static ProbeRunState s_state;   // see state_save()
 
+static size_t s_apps_scroll;   // the Apps tab's first row
+
 static void present(bool finished)
 {
     if (!s_screen) return;
@@ -267,7 +272,7 @@ static void present(bool finished)
         break;
     case Scene_Apps:
         probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL,
-                        s_have_run && s_have_plugin ? &s_plugin_facts : NULL);
+                        s_have_run && s_have_plugin ? &s_plugin_facts : NULL, s_apps_scroll);
         break;
     case Scene_Journal:
     case Scene_Picker:
@@ -990,6 +995,148 @@ static void t25_reads(void)
     t_end("T25");
 }
 
+// T30: what only Pulka's save backup and PlayGuard's album and clock read.
+static void t30_reads(void)
+{
+    t_begin("T30", "album, saves and clocks (counts and states)");
+    u64 files = 0;
+    s32 accounts = 0;
+    s64 saves = 0;
+    bool automatic = false;
+    char said[PROBE_RESULT_MAX] = "";
+    if (step_may_run("T30", "album")) {
+        state_step("album");
+        const Result rc = probe_read_album(&files);
+        state_step(NULL);
+        probe_logl(&s_log, rc ? ProbeLevel_Warning : ProbeLevel_Info, "T30 album rc=%s files=%llu", RC(rc), (unsigned long long)files);
+        fact(ProbeFact_Album, R_SUCCEEDED(rc), rc, NULL);
+    }
+    if (step_may_run("T30", "saves")) {
+        state_step("saves");
+        const Result rc = probe_read_saves(&accounts, &saves);
+        state_step(NULL);
+        probe_logl(&s_log, rc ? ProbeLevel_Warning : ProbeLevel_Info, "T30 saves rc=%s accounts=%d saves=%lld", RC(rc), (int)accounts,
+                   (long long)saves);
+        fact(ProbeFact_Saves, R_SUCCEEDED(rc), rc, NULL);
+    }
+    if (step_may_run("T30", "clock")) {
+        state_step("clock");
+        const Result rc = probe_read_clock(&automatic);
+        state_step(NULL);
+        probe_logl(&s_log, rc ? ProbeLevel_Warning : ProbeLevel_Info, "T30 clock rc=%s automatic_correction=%d", RC(rc), automatic ? 1 : 0);
+        fact(ProbeFact_Clock, R_SUCCEEDED(rc), rc, NULL);
+    }
+    snprintf(said, sizeof(said), "album %s, saves %s, clock %s",
+             s_facts.reads[ProbeFact_Album].state == ProbeRead_Ok ? "read" : "no",
+             s_facts.reads[ProbeFact_Saves].state == ProbeRead_Ok ? "read" : "no",
+             s_facts.reads[ProbeFact_Clock].state == ProbeRead_Ok ? "read" : "no");
+    result("%s", said);
+    t_end("T30");
+}
+
+// ---- T31 to T37: the writes (probe_write.h) ----
+
+static ProbeBackup s_backup;
+static bool        s_backup_taken;   // this run's values were saved
+
+static void backup_load(ProbeBackup *out)
+{
+    static char text[PROBE_BACKUP_MAX];
+    size_t n = sd_read_text(PROBE_BACKUP_PATH, text, sizeof(text));
+    // A cut between the delete and the rename of sd_write_text leaves the new file beside.
+    if (!n) n = sd_read_text(PROBE_BACKUP_PATH ".tmp", text, sizeof(text));
+    probe_backup_parse(n ? text : NULL, n, out);
+}
+
+static bool w_save(void *ctx, const ProbeBackup *b)
+{
+    (void)ctx;
+    static char text[PROBE_BACKUP_MAX];
+    const size_t n = probe_backup_format(b, text, sizeof(text));
+    return n && !b->newer && sd_write_text(PROBE_BACKUP_PATH, text, n);
+}
+
+static const char *s_write_trial = "T31";
+static bool w_may_run(void *ctx, const char *step) { (void)ctx; return step_may_run(s_write_trial, step); }
+static void w_step(void *ctx, const char *step) { (void)ctx; state_step(step); }
+static void w_log(void *ctx, bool warning, const char *line)
+{
+    (void)ctx;
+    probe_logl(&s_log, warning ? ProbeLevel_Warning : ProbeLevel_Info, "%s %s", s_write_trial, line);
+}
+
+static ProbeWriteOps write_ops(void)
+{
+    ProbeWriteOps ops = {.save = w_save, .may_run = w_may_run, .step = w_step, .log = w_log};
+    probe_write_console(&ops);
+    return ops;
+}
+
+// The settings of one trial, in order. The first write of a run saves every
+// value that can be read.
+static void write_trial(const char *trial, const char *what, ProbeWriteId first, ProbeWriteId last)
+{
+    t_begin(trial, what);
+    s_write_trial = trial;
+    const ProbeWriteOps ops = write_ops();
+    char said[PROBE_RESULT_MAX] = "";
+    if (!s_backup_taken) {
+        backup_load(&s_backup);
+        s_backup_taken = probe_write_snapshot(&ops, &s_backup);
+    }
+    if (!s_backup_taken) {
+        probe_logl(&s_log, ProbeLevel_Error, "%s nothing written: %s", trial,
+                   s_backup.newer ? "the backup file is from a newer probe" : "the backup could not be saved");
+        result("no backup, nothing written");
+        t_end(trial);
+        return;
+    }
+    size_t len = 0;
+    for (int id = first; id <= (int)last && !s_closing; id++) {
+        const ProbeWriteResult r = probe_write_run(&ops, &s_backup, (ProbeWriteId)id, probe_write_weekday());
+        probe_facts_write(&s_facts, (ProbeWriteId)id, &r);
+        if (r.outcome == ProbeWritten_NotBack)
+            probe_logl(&s_log, ProbeLevel_Error, "%s %s was NOT put back: the value before is in %s", trial, PROBE_WRITES[id].name,
+                       PROBE_BACKUP_PATH);
+        const int n = snprintf(said + len, sizeof(said) - len, "%s%s %s", len ? ", " : "", PROBE_WRITES[id].key,
+                               probe_written_name(r.outcome));
+        if (n > 0 && (size_t)n < sizeof(said) - len) len += (size_t)n;
+    }
+    result("%s", said);
+    t_end(trial);
+}
+
+static void t31_write_rating(void) { write_trial("T31", "write: rating body, VR restriction", ProbeWrite_Rating, ProbeWrite_Vr); }
+static void t32_write_level(void) { write_trial("T32", "write: restriction level, custom settings", ProbeWrite_Level, ProbeWrite_Custom); }
+static void t33_write_alarm(void) { write_trial("T33", "write: time-is-up alarm, timer counter", ProbeWrite_Alarm, ProbeWrite_Counter); }
+static void t34_write_timer(void) { write_trial("T34", "write: limits, bedtime and mode", ProbeWrite_Timer, ProbeWrite_Timer); }
+static void t35_write_clock(void) { write_trial("T35", "write: the network clock", ProbeWrite_Clock, ProbeWrite_Clock); }
+static void t36_write_unlock(void) { write_trial("T36", "write: unlock with the PIN, lock again", ProbeWrite_Unlock, ProbeWrite_Unlock); }
+
+// T37: the system's own PIN screen. The person types: nothing here sees the PIN,
+// and nothing can put the old one back.
+static void t37_write_pin(void)
+{
+    t_begin("T37", "write: the system's PIN screen");
+    if (!step_may_run("T37", "pin")) {
+        result("skipped: it stopped here once");
+        t_end("T37");
+        return;
+    }
+    state_step("pin");
+    const Result rc = pctl_set_pin();
+    state_step(NULL);
+    probe_logl(&s_log, rc ? ProbeLevel_Warning : ProbeLevel_Info, "T37 pctlauthRegisterPasscode rc=%s", RC(rc));
+    if (rc == NXM_RC_CANCELLED) {
+        s_facts.reads[ProbeFact_WPin] = (ProbeRead){ProbeRead_NotTried, 0, "left with B"};
+        result("left with B");
+    } else {
+        fact(ProbeFact_WPin, R_SUCCEEDED(rc), rc, NULL);
+        result(R_SUCCEEDED(rc) ? "the screen ran" : "the screen failed");
+    }
+    t_end("T37");
+}
+
 // ---- T26: the display, as the apps draw it ----
 
 static void gpu_step(const char *step) { state_step(step); }
@@ -1615,7 +1762,15 @@ static void t24_plugin(void)
         t_end("T24");
         return;
     }
-    if (!sd_write_text(PROBE_PLUGIN_ARM, "1\n", 2)) {
+    // The write trials ticked for this run are asked of the plugin too.
+    static const char *const WRITE_TRIALS[] = {"T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36"};
+    unsigned writes = 0;
+    for (int i = 0; i < ProbeWrite_Count; i++)
+        if (probe_mask_has(s_run.mask, probe_test_index(WRITE_TRIALS[i]))) writes |= 1u << i;
+    char arm[128];
+    const size_t arm_len = probe_plugin_arm_text(arm, sizeof(arm), writes);
+    if (writes) probe_log(&s_log, "T24 the plugin is asked for the ticked writes too (0x%03X)", writes);
+    if (!sd_write_text(PROBE_PLUGIN_ARM, arm, arm_len)) {
         probe_logl(&s_log, ProbeLevel_Error, "T24 could not write %s", PROBE_PLUGIN_ARM);
         result("could not arm the plugin");
         t_end("T24");
@@ -1918,9 +2073,10 @@ typedef void (*TestFn)(void);
 
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
-    t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t12_resources,
+    t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t30_reads, t12_resources,
     t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
-    t28_network, t29_sd, t22_link_open, t23_link_join,
+    t28_network, t29_sd, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
+    t37_write_pin, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -1936,6 +2092,7 @@ static void run_selected(ProbeMask mask)
     probe_facts_init(&s_facts);
     s_have_run = false;
     s_have_plugin = false;
+    s_backup_taken = false;
     build_context();
     s_facts.host = s_host;
     s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());
@@ -1994,12 +2151,12 @@ static void run_selected(ProbeMask mask)
         s_facts.count    = s_service_count;
     }
     s_have_run = true;
-    static char apps[PROBE_APPS_TEXT_MAX + 4096];
+    static char apps[PROBE_APPS_TEXT_MAX + 8192];
     probe_apps_text(apps, PROBE_APPS_TEXT_MAX, &s_facts);
     probe_log_block(&s_log, "apps", apps);
     if (s_have_plugin) {
         probe_plugin_facts(&s_plugin, &s_plugin_facts);
-        static char side[4096];
+        static char side[8192];
         probe_plugin_compare(side, sizeof(side), &s_facts, &s_plugin);
         probe_log_block(&s_log, "plugin", side);
         const size_t used = strlen(apps);
@@ -2221,6 +2378,8 @@ static ProbeTab view_apps(void)
         const PKey k = wait_key();
         if (s_closing || k == PKey_B) return ProbeTab_Trials;
         if (k == PKey_L || k == PKey_R) return tab_beside(ProbeTab_Apps, k);
+        if (k == PKey_Up && s_apps_scroll) s_apps_scroll--;
+        if (k == PKey_Down && s_apps_scroll < probe_view_apps_scroll_max()) s_apps_scroll++;
     }
 }
 
@@ -2638,6 +2797,20 @@ int main(int argc, char **argv)
             snprintf(fell_notice, sizeof(fell_notice), "The last run stopped in %s: unticked. The trials it had not run are ticked.",
                      PROBE_TESTS[fell].id);
         notice = fell_notice;
+    }
+    // A write that did not end: said before anything else. Nothing is put back here:
+    // ticking its trial again does that first.
+    backup_load(&s_backup);
+    if (s_backup.pending) {
+        static char unfinished[200];
+        for (int i = 0; i < ProbeWrite_Count; i++) {
+            if (!(s_backup.pending >> i & 1u)) continue;
+            snprintf(unfinished, sizeof(unfinished), "%s was left changed. Check parental controls, or tick %s again to put it back.",
+                     PROBE_WRITES[i].name, PROBE_WRITES[i].trial);
+            unfinished[0] = (char)toupper((unsigned char)unfinished[0]);
+            notice = unfinished;
+            break;
+        }
     }
     char state[16];
     sd_read_text(STATE_PATH, state, sizeof(state));

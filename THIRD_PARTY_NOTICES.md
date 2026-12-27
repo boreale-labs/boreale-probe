@@ -58,3 +58,29 @@ are computed as `size_t` so they cannot overflow `int` before the allocation or
 the `memset`. It does not check
 the font file it is given; the probe only ever hands it the console's own shared
 fonts, which are system data, never a file from the SD card.
+
+## libkaihen (ISC) and libounce (ISC)
+
+The Switch 2 builds link libounce, the libnx-compatible library of the Switch 2
+devkit (<https://github.com/ouncebrew/libounce>, copyright 2017-2018 libnx
+Authors), and the plugin (`plugin/`) also links libkaihen's plugin runtime
+(<https://github.com/ouncebrew/kaihen>). Neither is copied into this repository.
+Both are under the ISC licence:
+
+```
+Copyright (c) 2026 kaiHEN contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Copyright 2017-2018 libnx Authors
+```

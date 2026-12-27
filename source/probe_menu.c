@@ -13,6 +13,8 @@
     "Lights the HOME button of each paired controller for a few seconds. It stops by itself and an off pattern is sent at the end."
 #define ACTS_HOME \
     "Asks the system to ignore the HOME button for three 10 s windows, then gives it back. Not run on a console yet: if the program is killed inside a window, the block may last until a restart."
+#define ACTS_PLUGIN \
+    "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
 #define ACTS_LINK \
     "Takes this console off its Wi-Fi for a few minutes: no internet, no FTP, no Home Assistant. Two consoles needed, one on T22 and one on T23. "\
     "It moves 256 MiB each way, twice, keeps nothing, then closes the link and checks that the Wi-Fi is back. Do not press HOME meanwhile."
@@ -28,6 +30,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T17", "Which game runs, by every source an NRO can ask",                NULL, 1,  false, true,  false, false},
     {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false},
     {"T19", "/kaihen/plugin-status.txt and the plugins HEN lists",            NULL, 1,  false, true,  false, false},
+    {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false},
     {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false},
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},
@@ -54,7 +57,7 @@ bool probe_test_applies(size_t index, ProbeHost host)
     if (index >= PROBE_TEST_COUNT) return false;
     // T18 compares with the list kaiHEN gives a plugin, T19 reads kaiHEN's plugins.
     const char *id = PROBE_TESTS[index].id;
-    return !(host == ProbeHost_Atmosphere && (!strcmp(id, "T18") || !strcmp(id, "T19")));
+    return !(host == ProbeHost_Atmosphere && (!strcmp(id, "T18") || !strcmp(id, "T19") || !strcmp(id, "T24")));
 }
 
 // ---- the selection ----

@@ -134,7 +134,7 @@ ProbeFileKind probe_report_parse(ProbeParsed *out, const char *text, size_t len)
     if (!text || len >= PROBE_REPORT_FILE_MAX || len < strlen(HEAD) || strncmp(text, HEAD, strlen(HEAD)) != 0 || memchr(text, '\0', len))
         return out->kind;
 
-    enum { Head, Trials, Services, Apps, End } part = Head;
+    enum { Head, Trials, Services, Apps, Plugin, End } part = Head;
     bool ended = false, newer = false;
     for (size_t at = 0; at < len;) {
         const char *eol = memchr(text + at, '\n', len - at);
@@ -155,6 +155,7 @@ ProbeFileKind probe_report_parse(ProbeParsed *out, const char *text, size_t len)
             else parse_context(out, line);
         } else if (!strncmp(line, SERVICES, strlen(SERVICES))) part = Services;
         else if (!strncmp(line, APPS, strlen(APPS))) part = Apps;
+        else if (!strncmp(line, "From a plugin", 13)) part = Plugin;   // read by eye, not compared
         else if (part == Trials) parse_trial(out, line);
         else if (part == Services) parse_service(out, line);
         else if (part == Apps) parse_app(out, line);

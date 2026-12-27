@@ -35,6 +35,7 @@
 #include "probe_ldn.h"
 #include "probe_menu.h"
 #include "probe_net.h"
+#include "probe_plugin.h"
 #include "probe_text.h"
 #include "probe_update.h"
 #include "probe_scene.h"
@@ -72,7 +73,7 @@
 #define REPORT_STAMPED LOG_DIR "/probe-" PROBE_FLAVOR "-%s.report.txt"
 
 #define WATCH_SECONDS 45   // T13: how long the app is watched for focus and mode changes
-#define REPORT_MAX    12288
+#define REPORT_MAX    16000
 #define EVENTS_SHOWN  24   // T3: the newest play-log entries listed
 #define GAMES_SHOWN   12   // T14: installed applications listed
 
@@ -92,6 +93,9 @@ static ProbeRun s_run;
 static ProbeConf s_conf;
 static ProbeFacts s_facts;      // what the trials of the last run measured
 static bool       s_have_run;   // a run ended since the program started
+static ProbePlugin s_plugin;   // what T24's plugin measured, when it ran
+static bool        s_have_plugin;
+static ProbeFacts  s_plugin_facts;
 static ProbeHost  s_host;       // Atmosphère or kaiHEN: set at start, decides what is offered
 
 // A reading a trial made, for what the apps could do (probe_apps.h).
@@ -252,7 +256,8 @@ static void present(bool finished)
         s_view.lines = probe_view_compare(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_diff, &s_sides[0], &s_sides[1], s_view.first);
         break;
     case Scene_Apps:
-        probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL);
+        probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL,
+                        s_have_run && s_have_plugin ? &s_plugin_facts : NULL);
         break;
     case Scene_Journal:
     case Scene_Picker:
@@ -1133,6 +1138,122 @@ static void t19_plugin_status(void)
     t_end("T19");
 }
 
+// ---- T24: the probe's own kaiHEN plugin (plugin/main.c) ----
+//
+// The same services and reads from a program of its own. The plugin is copied to
+// the card by hand and never at boot: this trial arms it (one run), asks HEN to
+// start it and reads its file. HEN's plugin commands (libkaihen/protocol.h,
+// 100 and 101) are not in the released devkit's headers, so they are sent here.
+
+#ifdef __SWITCH2__
+#define PLUGIN_NAME       "boreale-probe"
+#define PLUGIN_NSO        PLUGINS_DIR "/" PLUGIN_NAME "/" PLUGIN_NAME ".nso"
+#define PLUGIN_WAIT_S     40
+#define HEN_RUN_ACTION    100
+#define HEN_ACTION_STATUS 101
+#define HEN_ACTION_START  1
+#define HEN_PHASE_DONE    3
+#define HEN_UNKNOWN       0x1ba0a
+
+static bool sd_exists(const char *path)
+{
+    FsDirEntryType type;
+    return s_sd.fs_open && R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, path, &type));
+}
+
+// The result on the card, into s_plugin; false when there is none to show.
+static bool plugin_read(void)
+{
+    static char text[PROBE_PLUGIN_FILE_MAX];
+    const size_t n = sd_read_text(PROBE_PLUGIN_RESULT, text, sizeof(text));
+    probe_plugin_parse(text, n, &s_plugin);
+    return s_plugin.present;
+}
+
+// Asks HEN to start the plugin. 0 once HEN accepted it and the action ended well.
+static Result plugin_start(void)
+{
+    Service ro, hen;
+    Result rc = kaihenGetRoSession(&ro);
+    if (R_FAILED(rc)) return rc;
+    rc = kaihenOpenHomebrewSession(&ro, &hen);
+    if (R_FAILED(rc)) return rc;
+    struct {
+        char name[64];
+        u32  action, reserved;
+    } in = {PLUGIN_NAME, HEN_ACTION_START, 0};
+    rc = serviceDispatchIn(&hen, HEN_RUN_ACTION, in);
+    probe_log(&s_log, "T24 RunPluginAction(start) rc=%s", RC(rc));
+    for (int i = 0; R_SUCCEEDED(rc) && i < PLUGIN_WAIT_S * 4; i++) {
+        struct {
+            u32    phase, stage;
+            Result result;
+            u32    outcome;
+            u64    process_id;
+        } st = {0};
+        const Result status_rc = serviceDispatchOut(&hen, HEN_ACTION_STATUS, st);
+        if (R_FAILED(status_rc)) {
+            probe_logl(&s_log, ProbeLevel_Warning, "T24 action status rc=%s", RC(status_rc));
+            break;
+        }
+        if (st.phase == HEN_PHASE_DONE) {
+            probe_log(&s_log, "T24 action finished stage=%u outcome=%u result=%s", (unsigned)st.stage, (unsigned)st.outcome, RC(st.result));
+            rc = st.result;
+            break;
+        }
+        svcSleepThread(250ULL * 1000000ULL);
+    }
+    serviceClose(&hen);
+    return rc;
+}
+#endif
+
+static void t24_plugin(void)
+{
+    t_begin("T24", "the boreale-probe plugin: services and reads from a program of its own");
+#ifdef __SWITCH2__
+    if (!sd_exists(PLUGIN_NSO)) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 no %s: copy the plugin to the card first", PLUGIN_NSO);
+        result("plugin not on the card");
+        t_end("T24");
+        return;
+    }
+    if (!sd_write_text(PROBE_PLUGIN_ARM, "1\n", 2)) {
+        probe_logl(&s_log, ProbeLevel_Error, "T24 could not write %s", PROBE_PLUGIN_ARM);
+        result("could not arm the plugin");
+        t_end("T24");
+        return;
+    }
+    const Result rc = plugin_start();
+    if (rc == HEN_UNKNOWN) {
+        // An older HEN: the request stays on the card, for its next start.
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 this kaiHEN cannot start a plugin from a homebrew. The request stays: "
+                   "remove flags/manual.flag and restart kaiHEN, then run T24 again");
+    }
+    // The plugin removes the request as it starts, then writes as it goes.
+    bool started = !sd_exists(PROBE_PLUGIN_ARM);
+    for (int i = 0; rc == 0 && i < PLUGIN_WAIT_S * 4; i++) {
+        started = !sd_exists(PROBE_PLUGIN_ARM);
+        if (started && plugin_read() && s_plugin.finished) break;
+        if (!started && i >= 20) break;   // 5 s and the request is still there
+        svcSleepThread(250ULL * 1000000ULL);
+    }
+    // A request nobody took is withdrawn, unless it waits for an older HEN's restart.
+    if (!started && rc != HEN_UNKNOWN) fsFsDeleteFile(&s_sd.fs, PROBE_PLUGIN_ARM);
+    // With an older HEN the result is the one of the last restart, if any.
+    s_have_plugin = (started || rc == HEN_UNKNOWN) && plugin_read();
+    if (!s_have_plugin) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 no result: started=%d rc=%s newer=%d", started ? 1 : 0, RC(rc), s_plugin.newer ? 1 : 0);
+        result(rc == HEN_UNKNOWN ? "restart kaiHEN to run it" : "no result (rc %s)", RC(rc));
+    } else {
+        probe_logl(&s_log, s_plugin.finished ? ProbeLevel_Info : ProbeLevel_Warning, "T24 result finished=%d crashed_in=\"%s\" skipped=%u",
+                   s_plugin.finished ? 1 : 0, s_plugin.crashed, (unsigned)s_plugin.skip_count);
+        result("%s%s", s_plugin.finished ? "read" : "stopped at ", s_plugin.finished ? "" : s_plugin.crashed);
+    }
+#endif
+    t_end("T24");
+}
+
 // ---- T20, T21: the HOME-button LED and the HOME-button block (lot OQ4 of plans/boreale/etude-oqb-updater-2026-12-20.md) ----
 //
 // The probe cannot see the LED or press HOME: it sets, waits and logs, and the
@@ -1392,7 +1513,7 @@ typedef void (*TestFn)(void);
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t20_led, t21_home_block, t22_link_open, t23_link_join,
+    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -1407,6 +1528,7 @@ static void run_selected(ProbeMask mask)
     s_run.host = s_host;
     probe_facts_init(&s_facts);
     s_have_run = false;
+    s_have_plugin = false;
     build_context();
     s_facts.host = s_host;
     s_in_run = true;
@@ -1463,9 +1585,17 @@ static void run_selected(ProbeMask mask)
         s_facts.count    = s_service_count;
     }
     s_have_run = true;
-    static char apps[PROBE_APPS_TEXT_MAX];
-    probe_apps_text(apps, sizeof(apps), &s_facts);
+    static char apps[PROBE_APPS_TEXT_MAX + 4096];
+    probe_apps_text(apps, PROBE_APPS_TEXT_MAX, &s_facts);
     probe_log_block(&s_log, "apps", apps);
+    if (s_have_plugin) {
+        probe_plugin_facts(&s_plugin, &s_plugin_facts);
+        static char side[4096];
+        probe_plugin_compare(side, sizeof(side), &s_facts, &s_plugin);
+        probe_log_block(&s_log, "plugin", side);
+        const size_t used = strlen(apps);
+        snprintf(apps + used, sizeof(apps) - used, "\n%s", side);
+    }
     const size_t rn = probe_report(report, sizeof(report), PROBE_FLAVOR, PROBE_VERSION, s_context, svc, apps, &s_run, s_log.lines);
     probe_logl(&s_log, ProbeLevel_Verbose, "report %u bytes", (unsigned)rn);
     if (!sd_write_text(REPORT_PATH, report, rn)) probe_logl(&s_log, ProbeLevel_Warning, "the report could not be written (%s)", REPORT_PATH);

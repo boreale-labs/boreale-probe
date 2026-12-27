@@ -68,9 +68,10 @@ draws the report's QR codes with it.
 
 ## quirc (ISC), host tests only
 
-`tests/third_party/quirc/`, unchanged, v1.2 of
+`tests/third_party/quirc/`, v1.2 of
 [dlbeer/quirc](https://github.com/dlbeer/quirc), Copyright (C) 2010-2012 Daniel
-Beer. Licence: [`tests/third_party/quirc/LICENSE`](tests/third_party/quirc/LICENSE).
+Beer, with one change: the two image-size products in `quirc.c` that CodeQL
+flagged are computed as `size_t`. Licence: [`tests/third_party/quirc/LICENSE`](tests/third_party/quirc/LICENSE).
 The tests read the drawn QR codes back with it; no released file contains it.
 
 ## deko3d and drako3d (zlib licence)

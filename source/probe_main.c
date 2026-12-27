@@ -1180,6 +1180,8 @@ static uint32_t r_relock(void *ctx)
     return w->write(w->ctx, ProbeWrite_Unlock, &off);
 }
 
+static bool sd_exists(const char *path);
+
 static bool r_ask(void *ctx) { (void)ctx; return sd_write_text(PROBE_RESCUE_FLAG, "\n", 1); }
 static bool r_pending(void *ctx) { (void)ctx; return sd_exists(PROBE_RESCUE_FLAG); }
 static bool r_withdraw(void *ctx) { (void)ctx; return R_SUCCEEDED(fsFsDeleteFile(&s_sd.fs, PROBE_RESCUE_FLAG)); }

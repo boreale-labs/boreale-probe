@@ -152,8 +152,8 @@ void probe_write_console(ProbeWriteOps *ops)
 unsigned probe_write_weekday(void)
 {
     const time_t now = time(NULL);
-    const struct tm *t = localtime(&now);
-    return t ? (unsigned)t->tm_wday : 0;
+    struct tm day;
+    return localtime_r(&now, &day) ? (unsigned)day.tm_wday : 0;
 }
 
 bool probe_write_snapshot(const ProbeWriteOps *ops, ProbeBackup *backup)

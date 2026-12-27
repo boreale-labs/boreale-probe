@@ -40,6 +40,7 @@
 #include "probe_menu.h"
 #include "probe_net.h"
 #include "probe_netcheck.h"
+#include "probe_sd.h"
 #include "probe_plugin.h"
 #include "probe_text.h"
 #include "probe_update.h"
@@ -75,6 +76,7 @@
 #define CONF_PATH    LOG_DIR "/probe.conf"
 #define STATE_PATH   LOG_DIR "/ui.state"
 #define RUN_PATH     LOG_DIR "/probe.run"
+#define SD_TEST_PATH LOG_DIR "/" PROBE_SD_NAME
 #define REPORT_STAMPED LOG_DIR "/probe-" PROBE_FLAVOR "-%s.report.txt"
 
 #define WATCH_SECONDS 45   // T13: how long the app is watched for focus and mode changes
@@ -1068,6 +1070,152 @@ static void t28_network(void)
     t_end("T28");
 }
 
+// ---- T29: the SD card ----
+
+static FsFile s_sdtest;
+static bool   s_sdtest_open;
+// A test file of an earlier run was found at start and erased.
+static bool   s_sdtest_leftover;
+
+static bool sdtest_space(void *ctx, uint64_t *free_bytes, uint64_t *total_bytes)
+{
+    (void)ctx;
+    s64 room = 0, total = 0;
+    Result rc = fsFsGetFreeSpace(&s_sd.fs, "/", &room);
+    if (R_SUCCEEDED(rc)) rc = fsFsGetTotalSpace(&s_sd.fs, "/", &total);
+    if (R_FAILED(rc)) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T29 free space rc=%s", RC(rc));
+        return false;
+    }
+    *free_bytes = (uint64_t)room;
+    *total_bytes = (uint64_t)total;
+    probe_log(&s_log, "T29 card: %lld MiB free of %lld MiB", (long long)(room >> 20), (long long)(total >> 20));
+    return true;
+}
+
+static void sdtest_close(void *ctx)
+{
+    (void)ctx;
+    if (s_sdtest_open) fsFileClose(&s_sdtest);
+    s_sdtest_open = false;
+}
+
+// The trial's file and no other: the path is fixed, and a folder of that name is not a file.
+static bool sdtest_remove(void *ctx)
+{
+    sdtest_close(ctx);
+    fsFsDeleteFile(&s_sd.fs, SD_TEST_PATH);
+    return strcmp(entry_kind(SD_TEST_PATH), "file") != 0;
+}
+
+static uint32_t sdtest_create(void *ctx)
+{
+    (void)ctx;
+    Result rc = fsFsCreateFile(&s_sd.fs, SD_TEST_PATH, 0, 0);
+    if (R_SUCCEEDED(rc)) rc = fsFsOpenFile(&s_sd.fs, SD_TEST_PATH, FsOpenMode_Read | FsOpenMode_Write | FsOpenMode_Append, &s_sdtest);
+    s_sdtest_open = R_SUCCEEDED(rc);
+    if (R_FAILED(rc)) probe_log(&s_log, "T29 create rc=%s", RC(rc));
+    return rc;
+}
+
+static uint32_t sdtest_resize(void *ctx, uint64_t size)
+{
+    (void)ctx;
+    const Result rc = fsFileSetSize(&s_sdtest, (s64)size);
+    probe_log(&s_log, "T29 a file of %llu MiB: rc=%s", (unsigned long long)(size >> 20), RC(rc));
+    return rc;
+}
+
+static uint32_t sdtest_write(void *ctx, uint64_t offset, const void *data, size_t len)
+{
+    (void)ctx;
+    const Result rc = fsFileWrite(&s_sdtest, (s64)offset, data, len, FsWriteOption_None);
+    if (R_FAILED(rc)) probe_log(&s_log, "T29 write at %llu MiB rc=%s", (unsigned long long)(offset >> 20), RC(rc));
+    return rc;
+}
+
+static uint32_t sdtest_flush(void *ctx)
+{
+    (void)ctx;
+    const Result rc = fsFileFlush(&s_sdtest);
+    if (R_FAILED(rc)) probe_log(&s_log, "T29 flush rc=%s", RC(rc));
+    return rc;
+}
+
+static uint32_t sdtest_read(void *ctx, uint64_t offset, void *data, size_t len, size_t *got)
+{
+    (void)ctx;
+    u64 done = 0;
+    const Result rc = fsFileRead(&s_sdtest, (s64)offset, data, len, FsReadOption_None, &done);
+    *got = (size_t)done;
+    if (R_FAILED(rc)) probe_log(&s_log, "T29 read at %llu MiB rc=%s", (unsigned long long)(offset >> 20), RC(rc));
+    return rc;
+}
+
+static uint64_t sdtest_now_us(void *ctx)
+{
+    (void)ctx;
+    return armTicksToNs(armGetSystemTick()) / 1000ULL;
+}
+
+static bool sdtest_keep_going(void *ctx) { (void)ctx; return gpu_keep_going(); }
+static bool sdtest_may_run(void *ctx, const char *step) { (void)ctx; return step_may_run("T29", step); }
+static void sdtest_step(void *ctx, const char *step) { (void)ctx; state_step(step); }
+
+static void sdtest_progress(void *ctx, bool reading, uint64_t done, uint64_t total)
+{
+    (void)ctx;
+    // A line every 128 MiB, which also redraws the screen.
+    if (done % (128ULL << 20) == 0 || done == total)
+        probe_log(&s_log, "T29 %s %llu of %llu MiB", reading ? "read back" : "written", (unsigned long long)(done >> 20),
+                  (unsigned long long)(total >> 20));
+}
+
+static void t29_sd(void)
+{
+    t_begin("T29", "SD card: a large file written, read back and erased; a file of 4 GiB sized");
+    if (!s_sd.fs_open) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T29 the SD card could not be opened");
+        result("no card");
+        t_end("T29");
+        return;
+    }
+    static u8 block[PROBE_SD_BLOCK] __attribute__((aligned(0x1000)));
+    const ProbeSdOps ops = {NULL, sdtest_space, sdtest_remove, sdtest_create, sdtest_resize, sdtest_write, sdtest_flush,
+                            sdtest_read, sdtest_close, sdtest_now_us, sdtest_keep_going, sdtest_may_run, sdtest_step,
+                            sdtest_progress};
+    ProbeSdResult r;
+    probe_sd_run(&ops, block, &r);
+    probe_facts_sd(&s_facts, &r);
+    char verdict[PROBE_RESULT_MAX];
+    probe_sd_verdict(&r, verdict, sizeof(verdict));
+    result("%s", verdict);
+    probe_log(&s_log, "T29 file of 4 GiB: %s", probe_sd_big_name(r.big));
+    if (r.write_rate) probe_log(&s_log, "T29 write %s", s_facts.sd_write);
+    if (r.read_rate) probe_log(&s_log, "T29 read %s", s_facts.sd_read);
+    if (s_facts.sd_pulka[0]) probe_log(&s_log, "T29 Pulka: %s", s_facts.sd_pulka);
+    switch (r.outcome) {
+    case ProbeSd_Ok:
+        if (!probe_sd_steady(r.write_rate, r.write_slow))
+            probe_logl(&s_log, ProbeLevel_Warning, "T29 the write rate does not hold: the slowest stretch is under half the average");
+        break;
+    case ProbeSd_CreateFailed:
+    case ProbeSd_WriteFailed:
+    case ProbeSd_ReadFailed:
+    case ProbeSd_Mismatch:
+        probe_logl(&s_log, ProbeLevel_Error, "T29 %s after %llu MiB: rc=%s", probe_sd_outcome_name(r.outcome),
+                   (unsigned long long)(r.done >> 20), RC(r.rc));
+        break;
+    case ProbeSd_NotRun:
+        break;
+    default:
+        probe_logl(&s_log, ProbeLevel_Warning, "T29 %s", probe_sd_outcome_name(r.outcome));
+        break;
+    }
+    if (r.left) probe_logl(&s_log, ProbeLevel_Error, "T29 the test file is still there: " SD_TEST_PATH);
+    t_end("T29");
+}
+
 // T13: the applet type, and what changes while the program is open: focus and
 // operation mode, polled for WATCH_SECONDS. Press HOME, sleep and wake the
 // console, dock or undock it meanwhile; the changes are the answer.
@@ -1767,7 +1915,7 @@ typedef void (*TestFn)(void);
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t12_resources,
     t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
-    t28_network, t22_link_open, t23_link_join,
+    t28_network, t29_sd, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -1790,6 +1938,7 @@ static void run_selected(ProbeMask mask)
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");
     if (!s_sd.file_open) probe_logl(&s_log, ProbeLevel_Warning, "the SD log could not be opened (%s)", LOG_PATH);
+    if (s_sdtest_leftover) probe_logl(&s_log, ProbeLevel_Warning, "T29 the test file of a run that did not end was erased at start");
     probe_logl(&s_log, ProbeLevel_Debug, "mask=0x%06x conf found=%d schema=%u may_write=%d ui_mode=%d", (unsigned)mask, s_conf.found,
                (unsigned)s_conf.schema, s_conf.may_write, (int)s_conf.ui);
     if (s_screen) probe_logl(&s_log, ProbeLevel_Debug, "screen %ux%u", (unsigned)s_display.width, (unsigned)s_display.height);
@@ -2438,6 +2587,8 @@ int main(int argc, char **argv)
     s_t0 = armGetSystemTick();
     smInitialize();   // libnx's default init closes it again
     sd_mount();
+    // A run cut inside T29 left its file: it goes now, by its exact name.
+    if (strcmp(entry_kind(SD_TEST_PATH), "file") == 0) s_sdtest_leftover = sdtest_remove(NULL);
     {
         char text[768];
         const size_t n = sd_read_text(CONF_PATH, text, sizeof(text));

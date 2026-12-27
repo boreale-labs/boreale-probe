@@ -17,6 +17,8 @@
     "Draws a moving test picture with the graphics processor for about 8 s, then gives the screen back. Not run on a console yet: if it freezes, hold POWER to turn the console off. The next start says where it stopped."
 #define ACTS_NET \
     "Uses the Internet: it fetches from boreale.dev, our site, with no console id and no account. No Nintendo server. On your network it looks for a Lantern server and, if your apps have a broker set, signs in and publishes nothing. B stops it."
+#define ACTS_SD \
+    "Writes a test file of up to 512 MB in the probe's folder, reads it back and erases it, keeping 1 GB free. It also sizes an empty file at 4 GB to learn the card's format. No other file is touched. B stops it."
 #define ACTS_PLUGIN \
     "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
 #define ACTS_LINK \
@@ -41,6 +43,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
     {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false},
     {"T28", "Network: HTTPS, a Lantern server, your MQTT broker",            ACTS_NET,  30, false, false, false, false},
+    {"T29", "SD card: a large file written, read back, erased",         ACTS_SD,   40, false, false, false, false},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false},

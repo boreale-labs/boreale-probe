@@ -2,7 +2,9 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "check.h"
 #include "probe_apps.h"
+#include "probe_compare.h"
 #include "probe_pctl.h"
+#include "probe_sd.h"
 #include "probe_plugin.h"
 #include "probe_menu.h"
 #include "probe_nettest.h"
@@ -561,6 +563,12 @@ static void test_view(void)
         probe_view_confirm(&c, &font, probe_test_index("T22"));   // the longest warning
         CHECK(hash_canvas(&c) != before);
         snprintf(name, sizeof(name), "confirm%s", sfx);
+        save_ppm(&c, name);
+        probe_view_menu(&c, &font, "switch", "1.2.3", ProbeHost_Atmosphere, probe_mask_defaults(), 0, probe_test_index("T29"), (float)probe_test_index("T29"), NULL);
+        snprintf(name, sizeof(name), "menu-sd%s", sfx);
+        save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T29"));
+        snprintf(name, sizeof(name), "confirm-sd%s", sfx);
         save_ppm(&c, name);
         const unsigned long same = hash_canvas(&c);
         probe_view_confirm(&c, &font, probe_test_index("T1"));   // not a trial that acts: nothing drawn
@@ -1481,6 +1489,203 @@ static void test_pctl_reads(void)
     CHECK(!s_plugin.crashed[0]);
 }
 
+// ---- T29: the SD card trial, over a card in memory ----
+
+typedef struct {
+    uint64_t free, total, size;      // `size` of the test file
+    bool     exists, open, running;
+    bool     big_refused;            // FAT32
+    uint64_t write_fails_at;         // the card stops taking bytes there (0: never)
+    uint64_t corrupt_at;             // one byte reads back wrong there (0: never)
+    uint64_t stop_at;                // B once this much was written (0: never)
+    bool     no_remove, crashed_file;
+    uint64_t now, written, peak;
+    unsigned removed, steps_open;
+    unsigned char *data;
+} Card;
+
+static bool card_space(void *c, uint64_t *f, uint64_t *t) { *f = ((Card *)c)->free; *t = ((Card *)c)->total; return true; }
+static bool card_remove(void *c)
+{
+    Card *k = (Card *)c;
+    if (k->no_remove && k->exists) return false;
+    if (k->exists) k->removed++;
+    k->exists = k->open = false;
+    k->size = 0;
+    return true;
+}
+static uint32_t card_create(void *c)
+{
+    Card *k = (Card *)c;
+    if (k->exists) return 0x402;
+    k->exists = k->open = true;
+    k->size = 0;
+    return 0;
+}
+static uint32_t card_resize(void *c, uint64_t size)
+{
+    Card *k = (Card *)c;
+    if (k->big_refused && size >= PROBE_SD_LIMIT) return 0x2EE202;
+    k->size = size;
+    return 0;
+}
+static uint32_t card_write(void *c, uint64_t off, const void *d, size_t len)
+{
+    Card *k = (Card *)c;
+    if (k->write_fails_at && off + len > k->write_fails_at) return 0x21202;
+    if (off + len > PROBE_SD_TARGET) return 1;
+    memcpy(k->data + off, d, len);
+    k->size = off + len;
+    if (k->size > k->peak) k->peak = k->size;
+    k->written += len;
+    k->now += len / 40;   // about 42 MB/s
+    return 0;
+}
+static uint32_t card_flush(void *c) { (void)c; return 0; }
+static uint32_t card_read(void *c, uint64_t off, void *d, size_t len, size_t *got)
+{
+    Card *k = (Card *)c;
+    *got = off + len <= k->size ? len : 0;
+    memcpy(d, k->data + off, *got);
+    if (k->corrupt_at && off <= k->corrupt_at && k->corrupt_at < off + len) ((unsigned char *)d)[k->corrupt_at - off] ^= 1;
+    k->now += len / 80;
+    return 0;
+}
+static void card_close(void *c) { ((Card *)c)->open = false; }
+static uint64_t card_now(void *c) { return ((Card *)c)->now; }
+static bool card_keep(void *c) { Card *k = (Card *)c; return !k->stop_at || k->written < k->stop_at; }
+static bool card_may(void *c, const char *step) { return !(((Card *)c)->crashed_file && !strcmp(step, "file")); }
+static void card_step(void *c, const char *step) { ((Card *)c)->steps_open = step != NULL; }
+static void card_progress(void *c, bool reading, uint64_t done, uint64_t total) { (void)c; (void)reading; CHECK(done <= total); }
+
+static ProbeSdResult sd_case(Card *k)
+{
+    static unsigned char block[PROBE_SD_BLOCK];
+    const ProbeSdOps ops = {k, card_space, card_remove, card_create, card_resize, card_write, card_flush,
+                            card_read, card_close, card_now, card_keep, card_may, card_step, card_progress};
+    ProbeSdResult r;
+    probe_sd_run(&ops, block, &r);
+    CHECK(!k->open && !k->steps_open);
+    if (!k->no_remove) CHECK(!k->exists);   // erased whatever happened
+    return r;
+}
+
+static void test_sd(void)
+{
+    const uint64_t gib = 1ULL << 30;
+    CHECK(probe_sd_size(0) == 0 && probe_sd_size(PROBE_SD_MARGIN + PROBE_SD_MIN - 1) == 0);
+    CHECK(probe_sd_size(PROBE_SD_MARGIN + PROBE_SD_MIN) == PROBE_SD_MIN);
+    CHECK(probe_sd_size(100 * gib) == PROBE_SD_TARGET);
+    CHECK(probe_sd_size(PROBE_SD_MARGIN + PROBE_SD_MIN + 12345) % PROBE_SD_BLOCK == 0);
+
+    unsigned char *data = malloc(PROBE_SD_TARGET);
+    REQUIRE(data != NULL);
+    const Card base = {.free = 20 * gib, .total = 64 * gib, .data = data};
+
+    Card k = base;
+    k.exists = true;   // left by a run that did not end
+    ProbeSdResult r = sd_case(&k);
+    CHECK(r.outcome == ProbeSd_Ok && r.big == ProbeSdBig_Yes && r.size == PROBE_SD_TARGET && r.done == r.size && !r.left);
+    CHECK(k.removed == 3 && r.write_rate > 30000000 && r.read_rate > r.write_rate && probe_sd_steady(r.write_rate, r.write_slow));
+    char line[160];
+    probe_sd_card_line(&r, line, sizeof(line));
+    CHECK(!strcmp(line, "64.0 GiB, files over 4 GiB: yes (exFAT)"));
+    probe_sd_verdict(&r, line, sizeof(line));
+    CHECK(strstr(line, "MB/s, exFAT") && strlen(line) < PROBE_RESULT_MAX);
+
+    // A small card: less than a 4 GiB file free, so that is not asked.
+    Card small = base;
+    small.free = PROBE_SD_MARGIN + PROBE_SD_MIN;
+    r = sd_case(&small);
+    CHECK(r.outcome == ProbeSd_Ok && r.size == PROBE_SD_MIN && r.big == ProbeSdBig_NotTried && small.peak == PROBE_SD_MIN);
+
+    // Full: nothing is written.
+    Card full = base;
+    full.free = PROBE_SD_MARGIN;
+    r = sd_case(&full);
+    CHECK(r.outcome == ProbeSd_NoRoom && !full.written && !r.write_rate);
+
+    // FAT32, and a write cut half way.
+    Card cut = base;
+    cut.big_refused = true;
+    cut.write_fails_at = 100u << 20;
+    r = sd_case(&cut);
+    CHECK(r.outcome == ProbeSd_WriteFailed && r.rc == 0x21202 && r.done == 100u << 20 && r.big == ProbeSdBig_No && !r.write_rate);
+    ProbeFacts f;
+    probe_facts_init(&f);
+    probe_facts_sd(&f, &r);
+    CHECK(f.reads[ProbeFact_SdFile].state == ProbeRead_Failed && f.reads[ProbeFact_SdFile].rc == 0x21202);
+    char why[PROBE_WHY_MAX];
+    CHECK(can("pulka.download", &f, why) == ProbeCan_No && strstr(why, "T29") && strstr(why, "0x00021202"));
+    CHECK(strstr(f.sd_pulka, "in parts"));
+
+    // A block that reads back wrong.
+    Card bad = base;
+    bad.corrupt_at = (200u << 20) + 7;
+    r = sd_case(&bad);
+    CHECK(r.outcome == ProbeSd_Mismatch && r.done == 200u << 20 && r.write_rate && !r.read_rate);
+    probe_facts_sd(&f, &r);
+    CHECK(can("pulka.download", &f, why) == ProbeCan_No && strstr(why, "read back wrong"));
+
+    // B while writing: erased, and nothing concluded.
+    Card stop = base;
+    stop.stop_at = 10u << 20;
+    r = sd_case(&stop);
+    CHECK(r.outcome == ProbeSd_Cancelled && stop.written == 10u << 20);
+    probe_facts_sd(&f, &r);
+    CHECK(can("pulka.download", &f, why) == ProbeCan_NotMeasured && strstr(why, "stopped"));
+
+    // The file step took the program down last time: not tried again.
+    Card fell = base;
+    fell.crashed_file = true;
+    r = sd_case(&fell);
+    CHECK(r.outcome == ProbeSd_NotRun && !fell.written);
+
+    // A file that cannot be erased is said.
+    Card stuck = base;
+    stuck.no_remove = true;
+    r = sd_case(&stuck);
+    CHECK(r.left);
+
+    // A working FAT32 card: possible, and the report carries no name of the card.
+    Card fat = base;
+    fat.big_refused = true;
+    r = sd_case(&fat);
+    probe_facts_sd(&f, &r);
+    CHECK(can("pulka.download", &f, why) == ProbeCan_Yes && strstr(why, "FAT32"));
+    char apps[PROBE_APPS_TEXT_MAX];
+    CHECK(probe_apps_text(apps, sizeof(apps), &f) < sizeof(apps) - 1);
+    CHECK(strstr(apps, "sdcard=64.0 GiB, files over 4 GiB: no (FAT32)\n") && strstr(apps, "sdfree=20480 MiB\n") &&
+          strstr(apps, "sdwrite=") && strstr(apps, "sdread=") && strstr(apps, "sdpulka=1 GB takes"));
+    CHECK(!strstr(apps, PROBE_SD_NAME));
+
+    // Two reports: the card and a rate apart by half are differences, the free room is not.
+    static ProbeParsed a, b;
+    static ProbeDiff d;
+    ProbeRun run;
+    probe_run_init(&run, probe_mask_defaults());
+    static char one[PROBE_REPORT_FILE_MAX], two[PROBE_REPORT_FILE_MAX];
+    probe_report(one, sizeof(one), "switch", "1", NULL, NULL, apps, &run, 1);
+    ProbeSdResult quick = r;
+    quick.big = ProbeSdBig_Yes;
+    quick.write_rate *= 2;
+    quick.free -= 100u << 20;
+    probe_facts_sd(&f, &quick);
+    probe_apps_text(apps, sizeof(apps), &f);
+    probe_report(two, sizeof(two), "switch", "1", NULL, NULL, apps, &run, 1);
+    CHECK(probe_report_parse(&a, one, strlen(one)) == ProbeFile_Ok && probe_report_parse(&b, two, strlen(two)) == ProbeFile_Ok);
+    CHECK(!strcmp(a.sd_card, "64.0 GiB, files over 4 GiB: no (FAT32)") && strstr(a.sd_write, "MB/s") && b.sd_read[0]);
+    probe_compare(&d, &a, &b);
+    unsigned cards = 0, writes = 0, reads = 0;
+    for (size_t i = 0; i < d.count; i++) {
+        cards += !strcmp(d.rows[i].label, "SD card");
+        writes += !strcmp(d.rows[i].label, "SD card write");
+        reads += !strcmp(d.rows[i].label, "SD card read");
+    }
+    CHECK(cards == 1 && writes == 1 && reads == 0);
+    free(data);
+}
+
 int main(void)
 {
     test_network();
@@ -1514,5 +1719,6 @@ int main(void)
     test_compare();
     test_apps_platform();
     test_applicable();
+    test_sd();
     return CHECK_DONE("probe");
 }

@@ -6,11 +6,11 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It is **read only**, except for the six trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
+It is **read only**, except for the seven trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
 wireless link with a second console. T26 takes the screen and draws on it with
-the graphics processor. Each one always undoes what it did, is never
+the graphics processor. T29 writes a large test file on the SD card and erases it. Each one always undoes what it did, is never
 ticked by default, and the screen asks before it ticks one. Otherwise it opens and closes service sessions and calls read commands
 that PlayGuard already makes; it sends no PIN and no NAND write, and logs no
 serial number, account name or PIN.
@@ -49,7 +49,7 @@ it reads what the trials found.
 
 | Verdict | When |
 |---|---|
-| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28) |
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28), a large file on the SD card (T29) |
 | `impossible` | every service that leads to it was refused (T1), the trial that reads it failed, or less memory is left with a screen up than the function is known to need |
 | `not measured` | the trial did not run or was skipped, T1 does not try the service, or it is a write: the probe makes none |
 
@@ -230,6 +230,7 @@ the trial ends and the next one starts.
 | T25 | What installing and checking games needs: the content storage and database of the built-in memory and the SD card (free room, number of records, 16 bytes of one content), and a key derived from zeros through `spl:mig`. Nothing is written; no id, byte or key is logged | `ncm*`, `splCryptoGenerateAesKek` |
 | T26 (`acts`) | Can Aurore, so PlayGuard and Pulka, show its screen: device, two framebuffers at the screen's size, swapchain, two shaders, 240 moving squares for 8 s, then everything given back. Frames a second, late frames and the memory left | deko3d (Switch), drako3d (Switch 2) |
 | T28 (network) | Can the console do what the apps need on the network: HTTPS with the certificate and name checked, a Lantern server found on the local network, a connection to the MQTT broker of `link.conf`, and a short download rate | libcurl, UDP 47115, `ssl`, `nifm` |
+| T29 (`acts`) | Can the SD card take what a download needs: a file of up to 512 MiB written, read back and checked, the rate both ways, then erased; whether the card takes a file of 4 GiB (exFAT) or not (FAT32) | `fsp-srv` |
 
 ### Running T28 (network)
 
@@ -350,6 +351,33 @@ it again. The next start says it stopped in T26 and at which step. If the GPU
 stops answering but the program lives, nothing can be drawn any more: the run
 goes on to the report, any button then leaves, and the console should be
 restarted. Run it from the album and from over a game. Not run on a console yet.
+
+### Running T29 (SD card)
+
+Tick T29 (A asks first) and run. It takes from about 15 seconds to a minute,
+with the card's speed; B stops it.
+
+- The test file is `sdmc:/config/boreale/probe/sdtest.tmp`, the only file the
+  trial writes or erases. It is erased at the end, after B, after an error and,
+  when the console stopped in the middle, at the probe's next start.
+- It is at most 512 MiB and leaves 1 GiB free. With less than 1 GiB and 64 MiB
+  free, nothing is written (`card too full`).
+- First, with 4 GiB free or more, the empty file is sized to 4 GiB without being
+  written: a FAT32 card refuses, an exFAT one accepts. Pulka asks the card the
+  same way.
+- Each block is different, so a block read back changed or from the wrong place
+  is seen (`read back wrong`: check or replace the card).
+- The card is flushed every 32 MiB. The rate is given over the whole file and
+  over its slowest 32 MiB; a slowest one under half the average is a warning.
+
+The report gets `sdcard=` (size and the 4 GiB answer), `sdfree=`, `sdwrite=`,
+`sdread=` and `sdpulka=`, the last one saying what it changes for Pulka's
+downloads: how long 1 GB takes to write at least (the card's part, not the
+network's), and on a FAT32 card that a `nup` package of 4 GiB or more is kept in
+parts. An installed game is stored by the console itself, not as one file of the
+homebrew's. No name of a file of the card is read or written. Compare shows the
+card when it differs, and a rate only when it is apart by half or more. Not run
+on a console yet.
 
 ### Running T20 and T21 (HOME-button LED and block)
 

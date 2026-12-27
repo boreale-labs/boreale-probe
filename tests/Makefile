@@ -9,12 +9,17 @@ INC     := -I. -I../source -I$(LINK)/source
 
 probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
                   ../source/probe_font.c ../source/probe_scene.c ../source/probe_journal.c \
-                  ../source/probe_apps.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c ../source/probe_share.c ../source/third_party/qrcodegen.c \
+                  ../source/probe_apps.c ../source/probe_write.c $(LINK)/modules/playguard/core/pure.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c ../source/probe_share.c ../source/third_party/qrcodegen.c \
                   $(LINK)/source/bl_jread.c $(LINK)/source/bl_link_conf.c \
                   ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c
 probe_update_SRC := ../source/probe_update.c probe_update/test.c
-TESTS          := probe probe_link probe_update
+PG       := $(LINK)/modules/playguard
+KIT      ?= ../library/boreale-kit/source
+probe_write_SRC := ../source/probe_write.c $(PG)/core/pure.c probe_write/test.c
+probe_write_INC := -I$(PG) -I$(PG)/core -I$(KIT) -I$(KIT)/core -ffunction-sections -Wl,--gc-sections
+probe_INC := $(probe_write_INC)
+TESTS          := probe probe_link probe_update probe_write
 
 .PHONY: test
 test: $(addprefix $(OUT)/,$(TESTS))
@@ -31,6 +36,6 @@ $(OUT)/quirc.o: $(QUIRC) Makefile
 .SECONDEXPANSION:
 $(addprefix $(OUT)/,$(TESTS)): $(OUT)/%: $$($$*_OBJ) FORCE
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) -DQUIRC_MAX_REGIONS=65534 -Wa,-I,../assets $($*_SRC) $($*_OBJ) -o $@ -lm
+	$(CC) $(CFLAGS) $(INC) $($*_INC) -DQUIRC_MAX_REGIONS=65534 -Wa,-I,../assets $($*_SRC) $($*_OBJ) -o $@ -lm
 
 FORCE:

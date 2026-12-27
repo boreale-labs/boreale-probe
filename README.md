@@ -24,7 +24,7 @@ It is a tool for testers and developers. No app installs it on its own, and none
 A Switch or a Switch 2 that already starts homebrew.
 
 > [!WARNING]
-> Five trials act on the console: two light the HOME button and block it for a few seconds, two take it off its Wi-Fi for a few minutes, one takes over the screen to draw a test scene. They are never ticked by default, and the screen asks before it ticks one. Every other trial only reads.
+> Some trials act on the console, and seven **write settings** (parental controls, play timer, clock, PIN). None is ticked by default, and the screen asks before it ticks one. A write trial saves the value on the SD card, changes it and puts it back; the PIN screen is the exception: a PIN typed there stays. None was run on a Switch 2 yet. Every other trial only reads.
 
 ## Install
 
@@ -33,7 +33,8 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 ## Features
 
 - Which services a session opens on (parental controls, play log, applications, network, clock), with a verdict.
-- The read commands of the parental controls and the play log, as result codes and bytes.
+- The read commands of the parental controls and the play log, as result codes and bytes, and what the album, the saves and the clocks answer.
+- Whether a homebrew can change each parental-control setting, the play timer and the clock, one confirmed trial at a time.
 - Which game is running, by every source a homebrew can ask.
 - Whether the graphics library PlayGuard and Pulka draw with starts and keeps the rate, and the memory left from the album or over a game.
 - HTTPS, a Lantern server on the local network, your MQTT broker (nothing published) and a short download rate, only when you tick that trial.
@@ -51,7 +52,7 @@ The log and the report hold no serial number, account name or PIN. [`docs/guide.
 
 ## Known limits
 
-- The screen, the trials T17 to T29 and the update have not been run on a console yet.
+- The screen, the trials T17 to T37 and the update have not been run on a console yet.
 - The answers are those of an NRO, not of a sysmodule or a kaiHEN plugin.
 
 ## Build

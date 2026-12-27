@@ -23,16 +23,22 @@
 const ProbeFeature PROBE_FEATURES[] = {
     {PG, "playguard.screen",         "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
     {PG, "playguard.parental-read",  "Read the parental controls",       {PCTL_ANY},   ProbeFact_PctlRead,  false, NULL},
-    {PG, "playguard.parental-write", "Change the age rating or the PIN", {PCTL_WRITE}, -1,                  true,  NULL},
+    {PG, "playguard.rating-write",   "Change the rating body or VR mode", {PCTL_WRITE}, ProbeFact_WRating,  true,  NULL},
+    {PG, "playguard.parental-write", "Change the restriction level",     {PCTL_WRITE}, ProbeFact_WLevel,    true,  NULL},
     {PG, "playguard.timer-read",     "Read the play time left",          {PCTL_ANY},   ProbeFact_PlayTimer, false, NULL},
-    {PG, "playguard.timer-write",    "Set a limit or a bedtime",         {PCTL_WRITE}, ProbeFact_PlayTimer, true,  NULL},
+    {PG, "playguard.timer-write",    "Set a limit or a bedtime",         {PCTL_WRITE}, ProbeFact_WTimer,    true,  NULL},
+    {PG, "playguard.timer-control",  "Turn the alarm off, stop the count", {PCTL_WRITE}, ProbeFact_WAlarm,  true,  NULL},
+    {PG, "playguard.unlock",         "Unlock for a moment with the PIN", {PCTL_WRITE}, ProbeFact_WUnlock,   true,  NULL},
+    {PG, "playguard.pin-change",     "Set or change the PIN",            {PCTL_WRITE}, ProbeFact_WPin,      true,  NULL},
+    {PG, "playguard.parental-delete", "Delete the parental controls",    {PCTL_WRITE}, -1,                  true,  "not opened: cannot be undone"},
+    {PG, "playguard.unpair",         "Unlink the phone app",             {PCTL_WRITE}, -1,                  true,  "not opened: cannot be undone"},
     {PG, "playguard.play-log",       "Show the play time per game",      {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
     {PG, "playguard.games",          "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PG, "playguard.games-check",    "Check the games' files",           {"ns:am2", "ncm"}, ProbeFact_Ncm,  false, NULL},
-    {PG, "playguard.games-delete",   "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
-    {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, ProbeFact_Ncm, true, NULL},
-    {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   -1,                  false, "no trial reads the album"},
-    {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   -1,                  true,  NULL},
+    {PG, "playguard.games-delete",   "Delete a game",                    {"ns:am2"},   -1,                  true,  "not tried: cannot be undone"},
+    {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, ProbeFact_Ncm, true, "not tried: it installs content"},
+    {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   ProbeFact_Album,     false, NULL},
+    {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   ProbeFact_WClock,    true,  NULL},
     {PG, "playguard.home-assistant", "Send to Home Assistant (MQTT)",    {BSD},        ProbeFact_Mqtt,      false, NULL},
     {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false, NULL},
     {PK, "pulka.screen",             "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
@@ -41,10 +47,10 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PK, "pulka.download",           "Download a file to the SD card",   {"fsp-srv"},  ProbeFact_SdFile,    false, NULL},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     ProbeFact_Ncm,       false, NULL},
-    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, NULL},
-    {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
+    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, "not tried: it installs content"},
+    {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  "not tried: cannot be undone"},
     {PK, "pulka.homebrew",           "Install homebrew on the SD card",  {"fsp-srv", BSD, "ssl"}, -1,       true,  NULL},
-    {PK, "pulka.saves",              "Back up game saves",               {"acc:u0", "fsp-srv"}, -1,         false, "no trial reads a save"},
+    {PK, "pulka.saves",              "Back up game saves",               {"acc:u0", "fsp-srv"}, ProbeFact_Saves, false, NULL},
     {PK, "pulka.play-time",          "Show the time spent per game",     {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
     {PK, "pulka.comm",               "Follow the communication restriction", {PCTL_ANY}, ProbeFact_PctlRead, false, NULL},
 };
@@ -122,12 +128,35 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
     }
 }
 
-static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29"};
+static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29",
+    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37"};
+
+static bool is_write(int fact) { return fact >= ProbeFact_WRating && fact < ProbeFact_Count; }
+
+void probe_facts_write(ProbeFacts *facts, ProbeWriteId id, const ProbeWriteResult *r)
+{
+    if ((unsigned)id >= ProbeWrite_Count) return;
+    ProbeRead *fact = &facts->reads[ProbeFact_WRating + (int)id];
+    switch (r->outcome) {
+    case ProbeWritten_Proven:  *fact = (ProbeRead){ProbeRead_Ok, 0, NULL}; break;
+    case ProbeWritten_Refused: *fact = (ProbeRead){ProbeRead_Failed, r->rc, r->rc ? NULL : "refused"}; break;
+    case ProbeWritten_Ignored: *fact = (ProbeRead){ProbeRead_Failed, 0, "accepted, but not kept"}; break;
+    case ProbeWritten_NotBack: *fact = (ProbeRead){ProbeRead_Failed, 0, "changed and NOT put back"}; break;
+    case ProbeWritten_Blocked: *fact = (ProbeRead){ProbeRead_NotTried, 0, r->note}; break;
+    case ProbeWritten_Unread:  *fact = (ProbeRead){ProbeRead_NotTried, 0, "the value could not be read"}; break;
+    case ProbeWritten_NotSaved: *fact = (ProbeRead){ProbeRead_NotTried, 0, "the backup could not be written"}; break;
+    case ProbeWritten_Fell:    *fact = (ProbeRead){ProbeRead_NotTried, 0, "it stopped the program once"}; break;
+    default:                   *fact = (ProbeRead){ProbeRead_NotTried, 0, NULL}; break;
+    }
+}
 
 // The second reading a function needs, -1 for none.
 static int also_read(const ProbeFeature *feature)
 {
     if (!strcmp(feature->key, "playguard.games-check")) return ProbeFact_AppList;
+    if (!strcmp(feature->key, "playguard.rating-write")) return ProbeFact_WVr;
+    if (!strcmp(feature->key, "playguard.parental-write")) return ProbeFact_WCustom;
+    if (!strcmp(feature->key, "playguard.timer-control")) return ProbeFact_WCounter;
     if (!strcmp(feature->key, "playguard.forwarder") || !strcmp(feature->key, "pulka.install")) return ProbeFact_Spl;
     return -1;
 }
@@ -217,7 +246,10 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     const ProbeRead *failed = read && read->state == ProbeRead_Failed ? read : also && also->state == ProbeRead_Failed ? also : NULL;
     if (failed) {
         const char *by = failed == read ? trial : FACT_TRIAL[second];
-        if (failed->note) say(why, cap, "%s could not read it: %s", by, failed->note);
+        if (is_write(feature->read)) {
+            if (failed->note) say(why, cap, "%s: %s", by, failed->note);
+            else say(why, cap, "%s: the write was refused (0x%08X)", by, (unsigned)failed->rc);
+        } else if (failed->note) say(why, cap, "%s could not read it: %s", by, failed->note);
         else say(why, cap, "%s could not read it (0x%08X)", by, (unsigned)failed->rc);
         return ProbeCan_No;
     }
@@ -227,6 +259,10 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
         return ProbeCan_No;
     }
     const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
+    if (proven && feature->writes && is_write(feature->read)) {
+        say(why, cap, "%s changed it and put it back", trial);
+        return ProbeCan_Yes;
+    }
     if (proven && !feature->writes) {
         if (feature->read == ProbeFact_SdFile)
             say(why, cap, "%s wrote it and read it back%s", trial,
@@ -254,9 +290,17 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
             }
         }
     }
+    // A write that was not tried says why, or that its trial is off.
+    if (is_write(feature->read)) {
+        const ProbeRead *left = read->state != ProbeRead_Ok ? read : also;
+        const char *by = left == read ? trial : FACT_TRIAL[second];
+        if (left && left->note) say(why, cap, "%s: %s", by, left->note);
+        else say(why, cap, "%s did not run (writes are off until ticked)", by);
+        return ProbeCan_NotMeasured;
+    }
     if (read && read->state == ProbeRead_NotTried) say(why, cap, "%s did not run", trial);
     else if (also && also->state == ProbeRead_NotTried) say(why, cap, "%s did not run", FACT_TRIAL[second]);
-    else if (feature->writes) say(why, cap, "the probe does not try this write");
+    else if (feature->writes) say(why, cap, "%s", feature->untried ? feature->untried : "the probe does not try this write");
     else if (is_background(feature)) say(why, cap, "the agent, an Atmosphère module, is not started");
     else say(why, cap, "%s", feature->untried ? feature->untried : "no trial tries it");
     return ProbeCan_NotMeasured;

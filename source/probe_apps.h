@@ -5,7 +5,8 @@
 // The rule, for each function: a refusal of every service that leads to it, or a
 // reading that failed, is "impossible"; a reading a trial made is "possible";
 // anything else is "not measured": a trial that did not run, a service T1 does
-// not try, or a write, which the probe never makes. A session that opens is
+// not try, or a write no trial makes. A write is "possible" only once its trial
+// changed the setting and put it back. A session that opens is
 // never enough to say "possible".
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #pragma once
@@ -18,6 +19,7 @@
 #include "probe_nettest.h"
 #include "probe_sd.h"
 #include "probe_text.h"
+#include "probe_write.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +38,20 @@ typedef enum {
     ProbeFact_Lantern,        // T28: a server answered on the network
     ProbeFact_Mqtt,           // T28: the broker accepted the connection
     ProbeFact_SdFile,         // T29: a large file written and read back
+    ProbeFact_Album,          // T30: the screenshots counted
+    ProbeFact_Saves,          // T30: the saves counted
+    ProbeFact_Clock,          // T30: the clocks read
+    // The writes (probe_write.h), in ProbeWriteId's order, then T37's.
+    ProbeFact_WRating,
+    ProbeFact_WVr,
+    ProbeFact_WLevel,
+    ProbeFact_WCustom,
+    ProbeFact_WAlarm,
+    ProbeFact_WCounter,
+    ProbeFact_WTimer,
+    ProbeFact_WClock,
+    ProbeFact_WUnlock,
+    ProbeFact_WPin,
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -73,6 +89,9 @@ typedef struct {
 void probe_facts_network(ProbeFacts *facts, const ProbeNetResult *result);
 // What T29 found. A stopped trial or a full card says nothing of the console.
 void probe_facts_sd(ProbeFacts *facts, const ProbeSdResult *result);
+// What a write trial found. Proven is a success, refused and ignored are not;
+// one that was not tried says why.
+void probe_facts_write(ProbeFacts *facts, ProbeWriteId id, const ProbeWriteResult *result);
 // Nothing measured yet.
 void probe_facts_init(ProbeFacts *facts);
 // "Switch 2 under kaiHEN, 4 plugins running, 1 not started".
@@ -90,8 +109,9 @@ typedef struct {
     const char  *name;
     // Every entry is needed; an entry lists the services any one of which will do ("pctl:a,pctl:s").
     const char  *needs[PROBE_NEEDS_MAX];
-    int          read;    // the ProbeFactId that proves (or disproves) it, -1 for none
-    bool         writes;  // it changes the console or the card: the probe never tries it
+    int          read;    // the ProbeFactId that proves (or disproves) it, -1 for none; from
+                          // ProbeFact_WRating, a write trial's
+    bool         writes;  // it changes the console or the card: only a write trial proves it
     const char  *untried; // why no trial proves a function that has no reading and writes nothing
 } ProbeFeature;
 
@@ -104,7 +124,7 @@ extern const size_t       PROBE_FEATURE_COUNT;
 int probe_feature_needs_mib(const ProbeFeature *feature);
 
 #define PROBE_WHY_MAX       96
-#define PROBE_APPS_TEXT_MAX 4096
+#define PROBE_APPS_TEXT_MAX 8192
 
 // The verdict on one function, its reason in `why`.
 ProbeCan    probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *facts, char *why, size_t cap);

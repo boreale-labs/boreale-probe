@@ -6,14 +6,14 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It is **read only**, except for the seven trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
+It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t37)).
+Seven other trials, marked `acts`, do something and undo it. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
 wireless link with a second console. T26 takes the screen and draws on it with
-the graphics processor. T29 writes a large test file on the SD card and erases it. Each one always undoes what it did, is never
-ticked by default, and the screen asks before it ticks one. Otherwise it opens and closes service sessions and calls read commands
-that PlayGuard already makes; it sends no PIN and no NAND write, and logs no
-serial number, account name or PIN.
+the graphics processor. T29 writes a large test file on the SD card and erases it. Each one undoes what it did, is never
+ticked by default, and the screen asks before it ticks one. Otherwise it opens and closes service sessions and calls read commands.
+It logs no serial number, account name or PIN.
 
 ## The screen
 
@@ -49,9 +49,11 @@ it reads what the trials found.
 
 | Verdict | When |
 |---|---|
-| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28), a large file on the SD card (T29) |
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28), a large file on the SD card (T29), the album, the saves and the clocks (T30). A write: its trial (T31 to T37) changed the setting and put it back |
 | `impossible` | every service that leads to it was refused (T1), the trial that reads it failed, or less memory is left with a screen up than the function is known to need |
-| `not measured` | the trial did not run or was skipped, T1 does not try the service, or it is a write: the probe makes none |
+| `not measured` | the trial did not run or was skipped, T1 does not try the service, the write trial is off or could not try, or no trial makes that write |
+
+A list longer than the screen scrolls with **Up** and **Down**.
 
 The list starts with where the run was: **Switch 1 under Atmosphère**, or
 **Switch 2 under kaiHEN** with the plugins T19 found running and not started
@@ -121,10 +123,12 @@ questions from there. It is a separate download
 of CI), and nothing installs it for you.
 
 It opens and closes each service and makes the reads (parental controls, play
-timer, play log, installed applications, content database, network state), writes
-`config/boreale/probe/plugin-switch2.txt` and stops: nothing stays running. It
-changes no setting, opens no connection and writes no serial number, account,
-PIN or game name.
+timer, play log, installed applications, content database, album, saves, clocks,
+network state), writes `config/boreale/probe/plugin-switch2.txt` and stops:
+nothing stays running. It opens no connection and writes no serial number,
+account, PIN or game name. It changes a setting only when T31 to T36 are ticked
+in the same run as T24: the plugin then makes the same writes, the same way, and
+the app makes them again after it. Leave them unticked for a plugin that reads.
 
 **Try the probe alone first.** Then:
 
@@ -216,6 +220,8 @@ the trial ends and the next one starts.
 | T2 | The parental controls' read commands, raw (result code and bytes) | `pctl_dump` |
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
+| T30 | What a save backup, the album and the clock screens read: how many files the album holds, how many accounts and saves (64 at most), whether the clocks answer. No name, file or time is logged | `caps:a`, `acc`, `fsp-srv`, `time` |
+| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t37)); never ticked by default | `serviceDispatch` |
 | T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
 | T12 | Cores, priorities, memory, the largest block it can allocate, the heap left and how it was started | `svcGetInfo`, `svcGetThread*`, `malloc` |
@@ -280,7 +286,7 @@ Kept out, on purpose:
 
 | Commands | Why |
 |---|---|
-| Every setter, delete, start, stop, revert, enter, leave, disable and enable | they change something |
+| Every setter, delete, start, stop, revert, enter, leave, disable and enable | they change something: T31 to T36 send the ones that can be put back |
 | 1001 to 1005, 1013 to 1016, 1019 to 1022, 1061, 1471 | permission checks of an application: they take an input, may show a screen or record the check |
 | 1201 to 1205, 1208, 1209 | take or return a PIN or a master key (T2 alone asks 1208, and wipes the answer) |
 | 1207, 1432, 1457, 1473, 1475, 3001 | return an event handle, which no app uses |
@@ -351,6 +357,48 @@ it again. The next start says it stopped in T26 and at which step. If the GPU
 stops answering but the program lives, nothing can be drawn any more: the run
 goes on to the report, any button then leaves, and the console should be
 restarted. Run it from the album and from over a game. Not run on a console yet.
+
+### The write trials (T31 to T37)
+
+Each one is ticked alone, after its own confirmation, for one run: it is never
+saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the
+screen. They go from the most harmless to the most sensitive; run them one at a
+time the first time.
+
+| Id | What is changed, then put back | Command |
+|---|---|---|
+| T31 | The rating body; the VR restriction | 1038, 1063 |
+| T32 | The restriction level; the custom age (the level held at Custom meanwhile) | 1033, 1036 |
+| T33 | The time-is-up alarm; the play timer started and stopped | 1953, 1451, 1452 |
+| T34 | The limit of the day after tomorrow, in the block that also holds bedtime and mode | 195101 |
+| T35 | The network clock, 90 s ahead | `time:s` |
+| T36 | A temporary unlock with the stored PIN, then the lock | 1201, 1007 |
+| T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
+
+For T31 to T36, in this order:
+
+1. Every value that can be read is saved in
+   `config/boreale/probe/writes-backup.txt`. No backup, no write.
+2. The value in place is written back as it is. A console that refuses, or does
+   not keep it, stops there.
+3. The other value is written and read back, then the first one is put back and
+   read back.
+
+The result is `proven`, `refused` (with the code), `ignored` (accepted, nothing
+changed), `blocked` (with the reason), or `NOT-PUT-BACK`. Each call is in the
+log before it is made. A run that stopped inside a write leaves the value marked
+in the backup file: the next start says so, and nothing is put back on its own.
+Tick the trial again: it puts the saved value back first, and does not repeat the
+call that stopped the console.
+
+The play timer is left alone while it counts (the rule PlayGuard follows): T34
+also needs a PIN. Without one, or with the timer running, the line says
+`blocked`; unlock parental controls on the console, or take today's limit off,
+and run it again.
+
+**Not there, on purpose**: deleting parental controls (1043) and unlinking the
+phone app (1941) cannot be undone. Nothing is installed or deleted (games, HOME
+menu icons). The Apps tab lists them as not measured.
 
 ### Running T29 (SD card)
 
@@ -463,7 +511,7 @@ files below.
 
 From `sdmc:/config/boreale/probe/`: `probe-<flavor>.report.txt`,
 `probe-<flavor>.log` (and `.previous.log` if the run before matters),
-`probe.run` if a run stopped by itself, `ui.state` and `probe.conf` if the screen
+`probe.run` if a run stopped by itself, `writes-backup.txt` after a write trial, `ui.state` and `probe.conf` if the screen
 did not show. Say whether the console was docked or handheld, which firmware and
 which kaiHEN build (the report has them), and which trial it stopped in.
 

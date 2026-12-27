@@ -9,6 +9,7 @@
 //   trying=<step>       written before a step, so a crash names it
 //   svc:<name>=0x<rc>   a session opened and closed (0 = opened)
 //   read:<what>=ok | 0x<rc> | nocmd | oldfw
+//   write:<key>=<outcome>   a write trial (probe_write.h), asked for by the app
 //   info:<key>=<text>
 //   pctl:<step>=<answer>   a forced read (probe_pctl.h); pctl:<step>+<offset>=<bytes>
 //   end=1               the run finished
@@ -30,13 +31,18 @@ extern "C" {
 #define PROBE_PLUGIN_RESULT   PROBE_PLUGIN_DIR "/plugin-switch2.txt"
 #define PROBE_PLUGIN_PREVIOUS PROBE_PLUGIN_DIR "/plugin-switch2.previous.txt"
 // The plugin does nothing unless this file is there, and removes it before it
-// tries anything: one run per request, whatever starts the plugin.
+// tries anything: one run per request, whatever starts the plugin. A line
+// "writes=level,timer" asks for those write trials too; without it, it reads.
 #define PROBE_PLUGIN_ARM      PROBE_PLUGIN_DIR "/plugin-switch2.go"
 
 #define PROBE_PLUGIN_SERVICES 64
 #define PROBE_PLUGIN_SKIPS    16
 #define PROBE_PLUGIN_STEP_MAX 32
-#define PROBE_PLUGIN_FILE_MAX 16384
+#define PROBE_PLUGIN_FILE_MAX 32768
+
+// The request file's text for `mask` (bit i = ProbeWriteId i), and back.
+size_t   probe_plugin_arm_text(char *out, size_t cap, unsigned mask);
+unsigned probe_plugin_arm_writes(const char *text, size_t len);
 
 typedef struct {
     bool         present;    // a schema 1 file
@@ -50,6 +56,7 @@ typedef struct {
     ProbeService services[PROBE_PLUGIN_SERVICES];  // PROBE_SERVICE_NAMES, in order
     size_t       service_count;
     ProbeRead    reads[ProbeFact_Count];
+    ProbeWritten written[ProbeWrite_Count];
 } ProbePlugin;
 
 // The key of a reading in the file: "parental", "timer", "play-log", "apps".

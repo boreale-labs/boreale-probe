@@ -1,0 +1,148 @@
+// The write trials against a console the test plays.
+// Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
+#include <stdio.h>
+#include <string.h>
+
+#include "probe_write.h"
+
+static int s_failed;
+#define CHECK(x) do { if (!(x)) { printf("probe_write: line %d: %s\n", __LINE__, #x); s_failed++; } } while (0)
+
+typedef struct {
+    uint8_t     value[ProbeWrite_Count][PROBE_WRITE_SIZE_MAX];
+    uint32_t    refuse[ProbeWrite_Count];   // the result code of every write of it
+    bool        ignore[ProbeWrite_Count];   // accepted, never kept
+    bool        stick[ProbeWrite_Count];    // keeps the first new value it gets
+    bool        stuck[ProbeWrite_Count];
+    const char *blocked;
+    const char *fell;
+    bool        no_save;
+    unsigned    writes;
+    char        saved[PROBE_BACKUP_MAX];
+    size_t      saved_len;
+} Fake;
+
+static uint32_t f_read(void *ctx, ProbeWriteId id, uint8_t *value)
+{
+    memcpy(value, ((Fake *)ctx)->value[id], PROBE_WRITES[id].size);
+    return 0;
+}
+
+static uint32_t f_write(void *ctx, ProbeWriteId id, const uint8_t *value)
+{
+    Fake *f = ctx;
+    f->writes++;
+    // Nothing is written that is not on the card first.
+    CHECK(f->saved_len != 0);
+    if (f->refuse[id]) return f->refuse[id];
+    if (f->ignore[id] || f->stuck[id]) return 0;
+    if (f->stick[id] && memcmp(f->value[id], value, PROBE_WRITES[id].size)) f->stuck[id] = true;
+    memcpy(f->value[id], value, PROBE_WRITES[id].size);
+    return 0;
+}
+
+static const char *f_blocked(void *ctx, ProbeWriteId id) { (void)id; return ((Fake *)ctx)->blocked; }
+
+static bool f_save(void *ctx, const ProbeBackup *b)
+{
+    Fake *f = ctx;
+    if (f->no_save) return false;
+    f->saved_len = probe_backup_format(b, f->saved, sizeof(f->saved));
+    return f->saved_len != 0;
+}
+
+static bool f_may(void *ctx, const char *step)
+{
+    const Fake *f = ctx;
+    return !f->fell || strcmp(f->fell, step) != 0;
+}
+
+static void f_step(void *ctx, const char *step) { (void)ctx; (void)step; }
+static void f_log(void *ctx, bool warning, const char *line) { (void)ctx; (void)warning; (void)line; }
+
+static ProbeWriteOps ops_of(Fake *f)
+{
+    return (ProbeWriteOps){f, f_read, f_write, f_blocked, f_save, f_may, f_step, f_log};
+}
+
+int main(void)
+{
+    for (int i = 0; i < ProbeWrite_Count; i++) {   // every change is a change, and every one can be tried and undone
+        Fake f;
+        memset(&f, 0, sizeof(f));
+        ProbeBackup b;
+        probe_backup_parse(NULL, 0, &b);
+        uint8_t before[PROBE_WRITE_SIZE_MAX] = {0}, after[PROBE_WRITE_SIZE_MAX];
+        probe_write_change((ProbeWriteId)i, before, after, 0);
+        CHECK(!probe_write_same((ProbeWriteId)i, before, after));
+        const ProbeWriteOps ops = ops_of(&f);
+        const ProbeWriteResult r = probe_write_run(&ops, &b, (ProbeWriteId)i, 3);
+        CHECK(r.outcome == ProbeWritten_Proven);
+        CHECK(!memcmp(f.value[i], before, PROBE_WRITES[i].size));
+        CHECK(!memcmp(f.value[ProbeWrite_Level], before, 4));
+        CHECK(!b.pending);
+    }
+
+    Fake f;
+    ProbeBackup b;
+    ProbeWriteOps ops = ops_of(&f);
+#define FRESH() do { memset(&f, 0, sizeof(f)); probe_backup_parse(NULL, 0, &b); } while (0)
+
+    FRESH();   // refused on the value in place: nothing else is written
+    f.refuse[ProbeWrite_Level] = 0xF601;
+    ProbeWriteResult r = probe_write_run(&ops, &b, ProbeWrite_Level, 0);
+    CHECK(r.outcome == ProbeWritten_Refused && r.rc == 0xF601 && f.writes == 1 && !b.pending);
+
+    FRESH();
+    f.ignore[ProbeWrite_Vr] = true;
+    r = probe_write_run(&ops, &b, ProbeWrite_Vr, 0);
+    CHECK(r.outcome == ProbeWritten_Ignored && !b.pending);
+
+    FRESH();   // the console keeps the new value: said, and kept pending
+    f.stick[ProbeWrite_Level] = true;
+    r = probe_write_run(&ops, &b, ProbeWrite_Level, 0);
+    CHECK(r.outcome == ProbeWritten_NotBack && (b.pending >> ProbeWrite_Level & 1u));
+
+    // The next run puts the saved value back before anything, and never replaces it.
+    ProbeBackup again;
+    probe_backup_parse(f.saved, f.saved_len, &again);
+    CHECK(again.pending == b.pending && again.value[ProbeWrite_Level][0] == 0);
+    f.stuck[ProbeWrite_Level] = f.stick[ProbeWrite_Level] = false;
+    r = probe_write_run(&ops, &again, ProbeWrite_Level, 0);
+    CHECK(r.outcome == ProbeWritten_Proven && f.value[ProbeWrite_Level][0] == 0 && !again.pending);
+
+    FRESH();
+    f.blocked = "no PIN is set";
+    r = probe_write_run(&ops, &b, ProbeWrite_Timer, 0);
+    CHECK(r.outcome == ProbeWritten_Blocked && !f.writes);
+
+    FRESH();
+    f.no_save = true;
+    r = probe_write_run(&ops, &b, ProbeWrite_Rating, 0);
+    CHECK(r.outcome == ProbeWritten_NotSaved && !f.writes);
+
+    FRESH();   // a step that took the program down is not run again
+    f.fell = "rating.change";
+    r = probe_write_run(&ops, &b, ProbeWrite_Rating, 0);
+    CHECK(r.outcome == ProbeWritten_Fell && !f.writes);
+
+    FRESH();   // the custom settings at another level: held at Custom, then put back
+    f.value[ProbeWrite_Level][0] = 4;
+    r = probe_write_run(&ops, &b, ProbeWrite_Custom, 0);
+    CHECK(r.outcome == ProbeWritten_Proven && f.value[ProbeWrite_Level][0] == 4 && !b.pending);
+
+    FRESH();
+    probe_backup_parse("schema=2\n", 9, &b);
+    r = probe_write_run(&ops, &b, ProbeWrite_Rating, 0);
+    CHECK(b.newer && r.outcome == ProbeWritten_NotSaved && !f.writes);
+
+    for (int i = ProbeWritten_NotRun; i <= ProbeWritten_NotBack; i++)
+        CHECK(probe_written_from(probe_written_name((ProbeWritten)i)) == (ProbeWritten)i);
+    char line[96];
+    r = (ProbeWriteResult){ProbeWritten_Refused, 0xF601, NULL};
+    probe_write_line(line, sizeof(line), ProbeWrite_Level, &r);
+    CHECK(!strcmp(line, "level: refused (0x0000F601)"));
+
+    if (!s_failed) printf("probe_write\n");
+    return s_failed ? 1 : 0;
+}

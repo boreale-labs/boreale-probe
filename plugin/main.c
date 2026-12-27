@@ -4,8 +4,9 @@
 // the answers to the SD card (source/probe_plugin.h) and returns: nothing stays
 // running.
 //
-// Read only: no setter, no PIN, no NAND write, no socket, no connection. It logs
-// no serial number, account or PIN, and no name of a game.
+// It reads only, unless the request names write trials (ticked in the app): then
+// it runs the app's own (source/probe_write.h), with the same backup. No socket,
+// no connection. It logs no serial number, account or PIN, and no name of a game.
 //
 // It runs only when PROBE_PLUGIN_ARM is on the card, removes that file first, and
 // never tries again a step that once did not come back.
@@ -21,6 +22,8 @@
 #include "core/pctl_ops.h"
 #include "probe_pctl.h"
 #include "probe_plugin.h"
+#include "probe_reads_nx.h"
+#include "probe_write_nx.h"
 
 #ifndef PROBE_VERSION
 #define PROBE_VERSION "0.0.0"
@@ -239,6 +242,104 @@ static void forced_parental(void)
     pctl_ops_exit();
 }
 
+// T30's reads.
+static void extras(void)
+{
+    u64 files = 0;
+    s32 accounts = 0;
+    s64 saves = 0;
+    bool automatic = false;
+    if (step("read:album")) {
+        const Result rc = probe_read_album(&files);
+        read_done(ProbeFact_Album, R_SUCCEEDED(rc), rc, NULL);
+    }
+    if (step("read:saves")) {
+        const Result rc = probe_read_saves(&accounts, &saves);
+        read_done(ProbeFact_Saves, R_SUCCEEDED(rc), rc, NULL);
+    }
+    if (step("read:clock")) {
+        const Result rc = probe_read_clock(&automatic);
+        read_done(ProbeFact_Clock, R_SUCCEEDED(rc), rc, NULL);
+    }
+}
+
+// ---- the writes the request asks for ----
+
+static char s_step[PROBE_PLUGIN_STEP_MAX];
+
+static bool w_may_run(void *ctx, const char *phase)
+{
+    (void)ctx;
+    char name[PROBE_PLUGIN_STEP_MAX];
+    snprintf(name, sizeof(name), "w:%s", phase);
+    return !probe_plugin_skips(&s_before, name);
+}
+
+static void w_step(void *ctx, const char *phase)
+{
+    (void)ctx;
+    if (phase) {
+        snprintf(s_step, sizeof(s_step), "w:%s", phase);
+        line("trying=%s", s_step);
+    } else {
+        line("%s=back", s_step);
+    }
+}
+
+static void w_log(void *ctx, bool warning, const char *text)
+{
+    (void)ctx;
+    line("info:%s%s", warning ? "warn " : "", text);
+}
+
+static bool w_save(void *ctx, const ProbeBackup *b)
+{
+    (void)ctx;
+    static char text[PROBE_BACKUP_MAX];
+    const size_t n = probe_backup_format(b, text, sizeof(text));
+    if (!n || b->newer) return false;
+    const char *tmp = PROBE_BACKUP_PATH ".tmp";
+    fsFsDeleteFile(&s_sd, tmp);
+    FsFile f;
+    if (R_FAILED(fsFsCreateFile(&s_sd, tmp, (s64)n, 0)) || R_FAILED(fsFsOpenFile(&s_sd, tmp, FsOpenMode_Write, &f))) return false;
+    const Result rc = fsFileWrite(&f, 0, text, n, FsWriteOption_Flush);
+    fsFileClose(&f);
+    if (R_FAILED(rc)) return false;
+    fsFsDeleteFile(&s_sd, PROBE_BACKUP_PATH);
+    return R_SUCCEEDED(fsFsRenameFile(&s_sd, tmp, PROBE_BACKUP_PATH));
+}
+
+static size_t read_file(const char *path, char *text, size_t cap)
+{
+    FsFile f;
+    u64 got = 0;
+    if (R_FAILED(fsFsOpenFile(&s_sd, path, FsOpenMode_Read, &f))) return 0;
+    if (R_FAILED(fsFileRead(&f, 0, text, cap, FsReadOption_None, &got))) got = 0;
+    fsFileClose(&f);
+    return (size_t)got;
+}
+
+static void writes(unsigned asked)
+{
+    if (!asked) return;
+    static ProbeBackup backup;
+    static char text[PROBE_BACKUP_MAX];
+    size_t n = read_file(PROBE_BACKUP_PATH, text, sizeof(text));
+    if (!n) n = read_file(PROBE_BACKUP_PATH ".tmp", text, sizeof(text));
+    probe_backup_parse(n ? text : NULL, n, &backup);
+    ProbeWriteOps ops = {.save = w_save, .may_run = w_may_run, .step = w_step, .log = w_log};
+    probe_write_console(&ops);
+    if (!probe_write_snapshot(&ops, &backup)) {
+        line("info:no backup, nothing written");
+        return;
+    }
+    for (int i = 0; i < ProbeWrite_Count; i++) {
+        if (!(asked >> i & 1u)) continue;
+        const ProbeWriteResult r = probe_write_run(&ops, &backup, (ProbeWriteId)i, probe_write_weekday());
+        line("write:%s=%s", PROBE_WRITES[i].key, probe_written_name(r.outcome));
+    }
+}
+
 // The last result is read for the steps it never came back from, then kept
 // aside; false when there is no file to write to, or it is a newer probe's.
 static bool open_result(void)
@@ -261,7 +362,7 @@ static bool open_result(void)
     return R_SUCCEEDED(fsFsOpenFile(&s_sd, PROBE_PLUGIN_RESULT, FsOpenMode_Write | FsOpenMode_Append, &s_file));
 }
 
-static void run(void)
+static void run(unsigned asked)
 {
     line("schema=%d", PROBE_PLUGIN_SCHEMA);
     line("probe=%s", PROBE_VERSION);
@@ -277,7 +378,9 @@ static void run(void)
     network();
     resources();
     running_application();
+    extras();
     forced_parental();
+    writes(asked);   // last: a fall here costs no read
     line("end=1");
 }
 
@@ -291,8 +394,11 @@ int main(void)
     if (R_SUCCEEDED(fsInitialize())) {
         if (R_SUCCEEDED(fsOpenSdCardFileSystem(&s_sd))) {
             // Armed once, run once: a start that cannot remove the file does nothing.
+            char request[128];
+            const size_t n = read_file(PROBE_PLUGIN_ARM, request, sizeof(request));
+            const unsigned asked = probe_plugin_arm_writes(request, n);
             if (R_SUCCEEDED(fsFsDeleteFile(&s_sd, PROBE_PLUGIN_ARM)) && open_result()) {
-                run();
+                run(asked);
                 fsFileClose(&s_file);
             }
             fsFsClose(&s_sd);

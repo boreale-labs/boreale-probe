@@ -185,7 +185,7 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 
 // ---- the list ----
 
-#define ROW_H 31
+#define ROW_H 28
 #define LIST_X 40
 #define LIST_W 772
 #define SIDE_X 828
@@ -220,22 +220,22 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
         const int y = TOP + 12 + row++ * ROW_H;
-        checkbox(canvas, LIST_X + 28, y + 6, on, t->locked);
-        say(canvas, title, LIST_X + 62, y + 6, t->id, 15, on ? C_TEAL : C_FAINT);
+        checkbox(canvas, LIST_X + 28, y + 4, on, t->locked);
+        say(canvas, title, LIST_X + 62, y + 4, t->id, 15, on ? C_TEAL : C_FAINT);
         const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
         const uint32_t tag_color = probe_mask_has(crashed, i) ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
         int room = LIST_W - 122 - 28;
         if (tag) {
             const int w = font_width(font, tag, 13) + 20;
-            chip(canvas, font, LIST_X + LIST_W - 24 - w, y + 5, tag, tag_color);
+            chip(canvas, font, LIST_X + LIST_W - 24 - w, y + 3, tag, tag_color);
             room -= w + 8;
         } else if (t->seconds) {
             char s[16];
             snprintf(s, sizeof(s), "%u s", (unsigned)t->seconds);
-            right(canvas, font, LIST_X + LIST_W - 30, y + 8, s, 13, C_FAINT);
+            right(canvas, font, LIST_X + LIST_W - 30, y + 6, s, 13, C_FAINT);
             room -= 44;
         }
-        fit(canvas, font, LIST_X + 112, y + 6, room, t->title, 16, on ? C_TEXT : C_MUTED);
+        fit(canvas, font, LIST_X + 112, y + 4, room, t->title, 16, on ? C_TEXT : C_MUTED);
     }
 
     if (cursor < PROBE_TEST_COUNT) {
@@ -294,6 +294,24 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
     int hx = x + 32;
     hint(canvas, font, &hx, y + h - 48, "A", "tick it for this run");
     hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");
+}
+
+void probe_view_update(Canvas *canvas, Font *font, const ProbeUpdateView *view)
+{
+    Font *title = title_font(font);
+    const int w = 780, h = 300, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+    dialog(canvas, x, y, w, h, C_EDGE);
+    say(canvas, title, x + 32, y + 24, view->title, 24, C_TEXT);
+    wrapped(canvas, font, x + 32, y + 76, w - 64, view->body, 16, C_TEXT);
+    if (view->progress >= 0.0f) {
+        const float p = view->progress > 1.0f ? 1.0f : view->progress;
+        gfx_round_rect(canvas, x + 32, y + 200, w - 64, 12, 6, C_EDGE);
+        if (p > 0.02f) gfx_round_rect(canvas, x + 32, y + 200, (int)((float)(w - 64) * p), 12, 6, C_TEAL);
+    }
+    int hx = x + 32;
+    if (view->a) hint(canvas, font, &hx, y + h - 48, "A", view->a);
+    if (view->y) hint(canvas, font, &hx, y + h - 48, "Y", view->y);
+    if (view->b) hint(canvas, font, &hx, y + h - 48, "B", view->b);
 }
 
 // ---- journal lines, shared by the run and the journal ----
@@ -394,7 +412,7 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 #define APP_W 592
 #define APP_ROW 37
 
-void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts)
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
@@ -421,7 +439,16 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
             const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
             const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
             chip(canvas, font, x + 16, y + 7, probe_can_name(can), color);
-            fit(canvas, font, x + 130, y + 1, APP_W - 146, f->name, 15, C_TEXT);
+            int room = APP_W - 146;
+            if (plugin) {   // what the same function gets from the plugin, at the end of its line
+                char other[PROBE_WHY_MAX], tag[32];
+                const ProbeCan p = probe_feature_verdict(f, plugin, other, sizeof(other));
+                snprintf(tag, sizeof(tag), "plugin: %s", probe_can_name(p));
+                const int w = font_width(font, tag, 13) + 20;
+                chip(canvas, font, x + APP_W - 14 - w, y, tag, p == ProbeCan_Yes ? C_TEAL : p == ProbeCan_No ? C_CORAL : C_MUTED);
+                room -= w + 6;
+            }
+            fit(canvas, font, x + 130, y + 1, room, f->name, 15, C_TEXT);
             fit(canvas, font, x + 130, y + 19, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
             y += APP_ROW;
         }
@@ -708,6 +735,7 @@ size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const cha
     int x = 40;
     hint(canvas, font, &x, FOOT_Y, "Up Down", "scroll");
     hint(canvas, font, &x, FOOT_Y, "B", "back");
+    if (tab == ProbeTab_About) hint(canvas, font, &x, FOOT_Y, "A", "updates");
     char pos[64];
     snprintf(pos, sizeof(pos), "lines %u-%u of %u", (unsigned)(total ? first + 1 : 0), (unsigned)(first + row), (unsigned)total);
     right(canvas, font, PAGE_W - 40, FOOT_Y + 4, pos, 14, C_TEXT);

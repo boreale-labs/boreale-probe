@@ -153,7 +153,7 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
 
     // Under kaiHEN the background part would be a plugin: this program's
     // services are not a plugin's, so nothing seen here decides it.
-    if (is_background(feature) && facts->host == ProbeHost_KaiHen) {
+    if (is_background(feature) && !facts->from_plugin && facts->host == ProbeHost_KaiHen) {
         if (facts->plugins_running > 0)
             say(why, cap, "needs a kaiHEN plugin, not built (%d plugin%s run here)", facts->plugins_running,
                 facts->plugins_running == 1 ? "" : "s");

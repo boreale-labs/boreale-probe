@@ -5,7 +5,8 @@ name: build
 # the submodules under library/.
 #
 # Artifacts are named after the build, one per console:
-# boreale-probe-<version>-<ref>-<commit>-switch and -switch2. <ref> is pr101,
+# boreale-probe-<version>-<ref>-<commit>-switch and -switch2, and -plugin for the
+# kaiHEN plugin. <ref> is pr101,
 # main, release (a tag) or the branch of a run by hand; <commit> is a pull
 # request's head, not its merge commit.
 on:
@@ -125,10 +126,20 @@ jobs:
           make
           ./dist.sh
           cat out/boreale-probe.json
+      # The kaiHEN plugin, an artifact of its own: nothing installs it with the .nro.
+      - name: Build the plugin
+        if: matrix.platform == 'switch2'
+        run: make plugin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boreale-probe-${{ env.LABEL }}-${{ matrix.platform }}
           path: |
             out/*.nro
             out/boreale-probe.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.platform == 'switch2'
+        with:
+          name: boreale-probe-${{ env.LABEL }}-plugin
+          path: out/plugin
           if-no-files-found: error

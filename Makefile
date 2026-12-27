@@ -5,6 +5,7 @@
 #   make                   out/boreale-probe.nro          for the Switch (libnx, devkitPro)
 #   make PLATFORM=switch2  out/boreale-probe-switch2.nro  for the Switch 2 (libounce, ounce-devkit)
 #
+#   make plugin PLATFORM=switch2   out/plugin/, the kaiHEN plugin (plugin/)
 #   make test              the host tests (tests/Makefile), without devkitPro
 #
 # It links boreale-link's modules and the kit's console helpers (boreale-kit's
@@ -29,7 +30,7 @@ PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
 CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c \
-            probe_scene.c probe_journal.c probe_apps.c probe_compare.c probe_display.c probe_gpu.c bl_kv.c \
+            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_compare.c probe_display.c probe_gpu.c probe_update.c probe_net.c bl_kv.c \
             pctl_ops.c pctl_dump.c pure.c fw_compat.c rescue.c time_ops.c \
             write_guard.c sysinfo.c sys_platform.c nacp.c nacp_read.c \
             bl_log.c bl_trace.c
@@ -66,10 +67,17 @@ OFILES  := $(addprefix $(BUILD)/,$(CFILES:.c=.o)) $(BUILD)/probe_assets.o $(BUIL
 CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(ARCH) -std=gnu11 $(DEFS) \
            -I$(SDK)/include -I$(PORTLIB)/include $(INCLUDES) -DPROBE_VERSION=\"$(PROBE_BUILD)\"
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
-LIBS    := -lz -l$(DKLIB) -lnx -lm
+LIBS    := -lcurl -lzstd -lz -l$(DKLIB) -lnx -lm
 
-.PHONY: all test clean
+.PHONY: all test clean plugin
 all: $(NRO)
+
+# The kaiHEN plugin (plugin/Makefile), shipped apart from the .nro.
+plugin:
+ifneq ($(PLATFORM),switch2)
+	$(error "the plugin is for PLATFORM=switch2 only")
+endif
+	$(MAKE) -C plugin PROBE_BUILD="$(PROBE_BUILD)"
 
 test:
 	$(MAKE) -C tests

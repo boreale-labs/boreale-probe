@@ -35,7 +35,7 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index);
 void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeRun *run, bool finished);
 
 // What the apps could do, function by function; NULL facts: no run yet.
-void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts);
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin);
 
 // The journal of a run, from row `first`, the line `cursor` highlighted.
 void probe_view_journal(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeJournal *journal, const char *source, size_t first, size_t cursor, int column);   // column: the row held there, -1 for the lines
@@ -58,6 +58,14 @@ size_t probe_view_compare(Canvas *canvas, Font *font, const char *flavor, const 
 // A text tab (the last report, about), from line `first`. Returns
 // the number of lines of the text, so the caller can keep the scroll in range.
 size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeTab tab, const char *text, size_t first);
+// The update, in a dialog over the About tab. `progress` under 0: no bar; a
+// NULL label: no such button.
+typedef struct {
+    const char *title, *body;
+    float       progress;
+    const char *a, *y, *b;
+} ProbeUpdateView;
+void probe_view_update(Canvas *canvas, Font *font, const ProbeUpdateView *view);
 // The most lines probe_view_text shows at once.
 #define PROBE_VIEW_TEXT_ROWS 26
 

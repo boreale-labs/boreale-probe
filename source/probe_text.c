@@ -135,7 +135,7 @@ const char *const PROBE_SERVICE_NAMES[] = {
     "ns:am2",  "ns:ec",   "acc:u0", "acc:u1",
     "time:u",  "time:s",  "time:a",
     "nifm:u",  "nifm:s",  "nifm:a", "bsd:u",  "bsd:s",  "ssl",    "sfdnsres", "ldn:u", "ldn:s",
-    "spl:",    "spl:mig", "ncm",     "pm:info", "pm:dmnt", "caps:a", "avm",    "es",
+    "spl:",    "spl:mig", "ncm",   "pm:info", "pm:dmnt", "caps:a", "avm",    "es",
     "hid",     "hid:sys", "fsp-srv", "lr",     "ldr:ro",
 };
 const size_t PROBE_SERVICE_COUNT = sizeof(PROBE_SERVICE_NAMES) / sizeof(PROBE_SERVICE_NAMES[0]);
@@ -153,6 +153,8 @@ static const ServiceUse SERVICE_USE[] = {
     {"pctl:r", "agent: parental controls, read only"},
     {"pdm:qry", "agent, PlayGuard: the play log"},
     {"ns:am2", "PlayGuard: installed games (list, check, delete)"},
+    {"ncm", "PlayGuard, Pulka: the games' files, updates and add-ons"},
+    {"spl:mig", "PlayGuard, Pulka: keys to build a title to install"},
     {"set:sys", "agent: system settings"},
     {"set", "agent: system settings"},
     {"psm", "agent"},

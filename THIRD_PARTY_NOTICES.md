@@ -67,3 +67,29 @@ The display trial (`source/probe_gpu.c`) links
 on the Switch 2. Its set-up follows the Switch video context of
 [Aurore](https://github.com/boreale-labs/Aurore)
 (`platforms/switch/src/switch_video.cpp`, Apache 2.0).
+
+## libkaihen (ISC) and libounce (ISC)
+
+The Switch 2 builds link libounce, the libnx-compatible library of the Switch 2
+devkit (<https://github.com/ouncebrew/libounce>, copyright 2017-2018 libnx
+Authors), and the plugin (`plugin/`) also links libkaihen's plugin runtime
+(<https://github.com/ouncebrew/kaihen>). Neither is copied into this repository.
+Both are under the ISC licence:
+
+```
+Copyright (c) 2026 kaiHEN contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Copyright 2017-2018 libnx Authors
+```

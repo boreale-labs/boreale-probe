@@ -255,7 +255,7 @@ static void test_home_verdict(void)
 
 static void test_trials_and_mask(void)
 {
-    CHECK(PROBE_TEST_COUNT <= PROBE_TEST_MAX && PROBE_TEST_COUNT <= 32);
+    CHECK(PROBE_TEST_COUNT <= PROBE_TEST_MAX && PROBE_TEST_COUNT <= 8 * sizeof(ProbeMask));
     CHECK(probe_test_index("T21") < PROBE_TEST_COUNT && probe_test_index("T99") == PROBE_TEST_COUNT && probe_test_index(NULL) == PROBE_TEST_COUNT);
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++)   // every id once
         for (size_t j = i + 1; j < PROBE_TEST_COUNT; j++) CHECK(strcmp(PROBE_TESTS[i].id, PROBE_TESTS[j].id) != 0);
@@ -773,6 +773,9 @@ static void test_view(void)
         save_ppm(&c, name);
         probe_view_confirm(&c, &font, probe_test_index("T40"));
         snprintf(name, sizeof(name), "confirm-pin-direct%s", sfx);
+        save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T41"));
+        snprintf(name, sizeof(name), "confirm-rescue%s", sfx);
         save_ppm(&c, name);
         ProbeFacts written = facts;
         probe_facts_write(&written, ProbeWrite_Rating, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
@@ -1828,7 +1831,7 @@ static void test_writes(void)
         CHECK(probe_test_acts(i) && !PROBE_TESTS[i].default_on && !PROBE_TESTS[i].locked && !PROBE_TESTS[i].ask_each);
         all |= (ProbeMask)1u << i;
     }
-    CHECK(probe_mask_count(all) == 10);
+    CHECK(probe_mask_count(all) == 11);
     CHECK(!(probe_mask_defaults() & all) && !(probe_mask_reads() & all) && !probe_mask_unasked(all));
     ProbeConf c;
     const char *conf = "schema=1\ntests=T31,T32\nacts=T31,T34,T37\n";

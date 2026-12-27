@@ -31,6 +31,7 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PG, "playguard.unlock",         "Unlock for a moment with the PIN", {PCTL_WRITE}, ProbeFact_WUnlock,   true,  NULL},
     {PG, "playguard.pin-change",     "Set or change the PIN",            {PCTL_WRITE}, ProbeFact_WPin,      true,  NULL},
     {PG, "playguard.pin-direct",     "Set the PIN from the app itself",  {PCTL_WRITE}, ProbeFact_WPinDirect, true, NULL},
+    {PG, "playguard.rescue",         "Unlock from a file on the SD card", {PCTL_WRITE}, ProbeFact_WRescue, true, NULL},
     {PG, "playguard.parental-delete", "Delete the parental controls",    {PCTL_WRITE}, ProbeFact_WDelete,   true,  NULL},
     {PG, "playguard.unpair",         "Unlink the phone app",             {PCTL_WRITE}, ProbeFact_WUnpair,   true,  NULL},
     {PG, "playguard.play-log",       "Show the play time per game",      {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
@@ -130,7 +131,7 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
 }
 
 static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29",
-    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40"};
+    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41"};
 
 static bool is_write(int fact) { return fact >= ProbeFact_WRating && fact < ProbeFact_Count; }
 
@@ -149,6 +150,18 @@ void probe_facts_final(ProbeFacts *facts, ProbeFinal which, const ProbeWriteResu
 void probe_facts_pin(ProbeFacts *facts, const ProbeWriteResult *r)
 {
     found(&facts->reads[ProbeFact_WPinDirect], r);
+}
+
+void probe_facts_rescue(ProbeFacts *facts, ProbeRescued result)
+{
+    ProbeRead *fact = &facts->reads[ProbeFact_WRescue];
+    switch (result) {
+    case ProbeRescued_Proven:      *fact = (ProbeRead){ProbeRead_Ok, 0, NULL}; break;
+    case ProbeRescued_StillLocked: *fact = (ProbeRead){ProbeRead_Failed, 0, "asked, but not unlocked"}; break;
+    case ProbeRescued_NotRelocked: *fact = (ProbeRead){ProbeRead_Failed, 0, "unlocked, and NOT locked again"}; break;
+    case ProbeRescued_NoAnswer:    *fact = (ProbeRead){ProbeRead_NotTried, 0, "the rescue plugin is not running"}; break;
+    default:                       *fact = (ProbeRead){ProbeRead_NotTried, 0, NULL}; break;
+    }
 }
 
 static void found(ProbeRead *fact, const ProbeWriteResult *r)

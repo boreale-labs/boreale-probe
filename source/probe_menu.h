@@ -18,7 +18,7 @@ extern "C" {
 
 // ---- the trials ----
 
-#define PROBE_TEST_MAX 32
+#define PROBE_TEST_MAX 40
 
 typedef struct {
     const char *id;         // "T1"
@@ -48,7 +48,7 @@ bool   probe_test_network(size_t index);
 // Switch 1): it is neither listed, run nor reported.
 bool   probe_test_applies(size_t index, ProbeHost host);
 
-typedef uint32_t ProbeMask;   // bit i = PROBE_TESTS[i]
+typedef uint64_t ProbeMask;   // bit i = PROBE_TESTS[i]
 
 ProbeMask probe_mask_defaults(void);                 // locked + default_on
 ProbeMask probe_mask_reads(void);                    // every trial that does not act

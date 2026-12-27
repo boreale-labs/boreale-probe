@@ -21,7 +21,7 @@ extern "C" {
 
 #define PROBE_REPORT_FILE_MAX 16384   // a report is under 12 KiB; a longer file is not one
 
-#define PROBE_PARSED_TRIALS   32
+#define PROBE_PARSED_TRIALS   40
 #define PROBE_PARSED_SERVICES 64
 #define PROBE_PARSED_APPS     48
 

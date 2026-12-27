@@ -5,6 +5,9 @@
 # out/plugin/ is what to copy to the root of the SD card:
 # kaihen/plugins/boreale-probe/{boreale-probe.nso, toolbox.json,
 # flags/manual.flag}. manual.flag keeps kaiHEN from starting it at boot.
+# kaihen/plugins/boreale-rescue/{boreale-rescue.nso, toolbox.json} has no flag:
+# it starts at boot, stays, and does nothing without the RESCUE file
+# (rescue/main.c).
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
 endif
@@ -22,6 +25,8 @@ BUILD := $(ROOT)/build/plugin
 DIR   := $(ROOT)/out/plugin/kaihen/plugins/boreale-probe
 NSO   := $(DIR)/boreale-probe.nso
 PROBE_BUILD ?= 0.0.0
+RDIR  := $(ROOT)/out/plugin/kaihen/plugins/boreale-rescue
+RNSO  := $(RDIR)/boreale-rescue.nso
 
 CFILES := main.c probe_plugin.c probe_apps.c probe_display.c probe_text.c probe_pctl.c probe_pctl_nx.c probe_write.c probe_write_nx.c probe_reads_nx.c \
           pctl_ops.c pure.c fw_compat.c rescue.c time_ops.c write_guard.c sysinfo.c sys_platform.c \
@@ -35,9 +40,11 @@ OFILES := $(addprefix $(BUILD)/,$(CFILES:.c=.o))
 # libounce_core, not libnx: no mimalloc, whose fixed costs do not fit a plugin's heap.
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections -L$(PORTLIB)/lib -L$(SDK)/lib
 LIBS    := -lkaihen_plugin -lounce_core -lm
+# The rescue plugin: the same objects, its own main; --gc-sections drops the rest.
+ROFILES := $(filter-out $(BUILD)/main.o,$(OFILES)) $(BUILD)/rescue_main.o $(BUILD)/probe_rescue.o
 
 .PHONY: all
-all: $(NSO) $(DIR)/toolbox.json $(DIR)/flags/manual.flag
+all: $(NSO) $(DIR)/toolbox.json $(DIR)/flags/manual.flag $(RNSO) $(RDIR)/toolbox.json
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
@@ -54,7 +61,19 @@ $(DIR)/toolbox.json: toolbox.json | $(DIR)
 $(DIR)/flags/manual.flag: | $(DIR)
 	mkdir -p $(DIR)/flags && : > $@
 
-$(BUILD) $(DIR):
+$(BUILD)/rescue_main.o: rescue/main.c | $(BUILD)
+	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
+
+$(BUILD)/boreale-rescue.elf: $(ROFILES)
+	$(PREFIX)gcc $(LDFLAGS) $(ROFILES) $(LIBS) -o $@
+
+$(RNSO): $(BUILD)/boreale-rescue.elf | $(RDIR)
+	$(DEVKITPRO)/tools/bin/elf2nso $< $@
+
+$(RDIR)/toolbox.json: rescue/toolbox.json | $(RDIR)
+	cp $< $@
+
+$(BUILD) $(DIR) $(RDIR):
 	mkdir -p $@
 
--include $(OFILES:.o=.d)
+-include $(OFILES:.o=.d) $(ROFILES:.o=.d)

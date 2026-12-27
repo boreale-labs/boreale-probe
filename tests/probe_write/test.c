@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "probe_rescue.h"
 #include "probe_write.h"
 
 static int s_failed;
@@ -176,8 +177,81 @@ static void pins(void)
     CHECK(r.outcome == ProbeWritten_Unread && !p.sets);
 }
 
+// ---- the rescue plugin and T41 ----
+
+typedef struct {
+    bool     pin, unlocked, flag;
+    bool     running;       // the plugin takes the flag while the trial waits
+    bool     deaf;          // it takes it and unlocks nothing
+    bool     stuck;         // the console does not lock again
+    uint32_t pin_rc, unlock_rc;
+    unsigned erased, unlocks, waited;
+    char     said[1024];
+} Card;
+
+static uint32_t c_pin_set(void *ctx, bool *set) { Card *c = ctx; *set = c->pin; return c->pin_rc; }
+static uint32_t c_unlocked(void *ctx, bool *u) { *u = ((Card *)ctx)->unlocked; return 0; }
+static uint32_t c_unlock(void *ctx) { Card *c = ctx; c->unlocks++; if (!c->unlock_rc && !c->deaf) c->unlocked = true; return c->unlock_rc; }
+static uint32_t c_erase(void *ctx) { Card *c = ctx; c->erased++; c->pin = false; return 0; }
+static uint32_t c_relock(void *ctx) { Card *c = ctx; if (!c->stuck) c->unlocked = false; return 0; }
+static bool c_ask(void *ctx) { ((Card *)ctx)->flag = true; return true; }
+static bool c_pending(void *ctx) { return ((Card *)ctx)->flag; }
+static bool c_withdraw(void *ctx) { ((Card *)ctx)->flag = false; return true; }
+static void c_line(void *ctx, const char *text)
+{
+    Card *c = ctx;
+    const size_t at = strlen(c->said);
+    snprintf(c->said + at, sizeof(c->said) - at, "%s\n", text);
+}
+static void c_wait(void *ctx, unsigned ms)
+{
+    Card *c = ctx;
+    c->waited += ms;
+    if (c->running && c->flag && c->waited >= 2000) { c->flag = false; if (!c->deaf) c->unlocked = true; }
+}
+
+static void rescues(void)
+{
+    CHECK(probe_rescue_ask("", 0) == ProbeRescue_Unlock);
+    CHECK(probe_rescue_ask("delete", 6) == ProbeRescue_Delete);
+    CHECK(probe_rescue_ask("\xEF\xBB\xBF delete\r\n", 12) == ProbeRescue_Delete);
+    CHECK(probe_rescue_ask("do not delete", 13) == ProbeRescue_Unlock);
+    CHECK(probe_rescue_ask("DELETE", 6) == ProbeRescue_Unlock);
+
+    Card c = {.pin = true};
+    const ProbeRescueOps ops = {c_pin_set, c_unlocked, c_unlock, c_erase, c_line, &c};
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Unlock) && c.unlocked && !c.erased);
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Unlock) && c.unlocks == 1);   // already unlocked
+    c = (Card){.pin = false};
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Unlock) && !c.unlocks && !c.erased);
+    c = (Card){.pin = true, .unlock_rc = 0xC8};
+    CHECK(!probe_rescue_run(&ops, ProbeRescue_Unlock) && strstr(c.said, "write delete"));
+    c = (Card){.pin = true, .pin_rc = 1};   // unreadable: still tried
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Unlock) && c.unlocks == 1);
+    c = (Card){.pin = true};
+    CHECK(probe_rescue_run(&ops, ProbeRescue_Delete) && c.erased == 1 && strstr(c.said, "no PIN is set"));
+    c = (Card){.pin = true, .pin_rc = 1};   // the way out is sent whatever can be read
+    CHECK(!probe_rescue_run(&ops, ProbeRescue_Delete) && c.erased == 1);
+
+    const ProbeRescueTrialOps t = {c_pin_set, c_unlocked, c_relock, c_ask, c_pending, c_withdraw, c_wait, c_line, &c};
+    c = (Card){.pin = true, .running = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_Proven && !c.unlocked && !c.flag);
+    c = (Card){.pin = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_NoAnswer && !c.flag && c.waited == PROBE_RESCUE_WAIT_MS);
+    c = (Card){.pin = true, .running = true, .deaf = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_StillLocked);
+    c = (Card){.pin = true, .running = true, .stuck = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_NotRelocked);
+    c = (Card){.pin = false, .running = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_Blocked && !c.flag && !c.waited);
+    c = (Card){.pin = true, .unlocked = true};
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_Blocked && c.unlocked);
+    CHECK(!strcmp(probe_rescued_name(ProbeRescued_Proven), "proven"));
+}
+
 int main(void)
 {
+    rescues();
     for (int i = 0; i < ProbeWrite_Count; i++) {   // every change is a change, and every one can be tried and undone
         Fake f;
         memset(&f, 0, sizeof(f));

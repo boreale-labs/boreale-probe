@@ -6,7 +6,7 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t40)).
+It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t41)).
 Seven other trials, marked `acts`, do something and undo it. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
@@ -156,6 +156,35 @@ come back by itself after a restart.
 **To remove it**, delete `kaihen/plugins/boreale-probe/` and
 `config/boreale/probe/plugin-switch2.go`, if there, then restart the console.
 
+### The rescue plugin (Switch 2)
+
+The same download also holds `kaihen/plugins/boreale-rescue/`. kaiHEN starts it
+at boot and it stays; every two seconds it looks for one file, and until that
+file is there it opens no service and touches nothing.
+
+| `config/boreale/probe/RESCUE` (or `RESCUE.txt`) | What the plugin does |
+|---|---|
+| empty, or anything else | Unlocks with the console's own PIN, until the console sleeps |
+| the word `delete`, alone | Deletes the parental controls, PIN included (1043). Cannot be undone |
+
+It removes the file before acting, so one file is one rescue, and writes what it
+did to `config/boreale/probe/rescue.txt`. The PIN is never written or logged.
+
+**Put the file there without taking the card out**: removing it restarts the
+console. Use a plugin that serves the card over FTP or USB (MTP), set up
+beforehand, such as [sys-haze](https://github.com/ppkantorski/sys-haze) (USB).
+
+**What it cannot do.** It runs only while kaiHEN does. After a restart or a
+crash it is gone until kaiHEN is started again; if the parental controls stop you
+from starting it, the plugin cannot help.
+
+**Try it before you need it**: copy the plugin, restart kaiHEN, then run **T41**.
+T41 writes the file, waits for the console to unlock (`proven`), and locks it
+again. `no answer` means the plugin is not running. T41 does not try `delete`:
+T39 is the trial of that command. Nothing was run on a console yet.
+
+**To remove it**, delete `kaihen/plugins/boreale-rescue/` and restart the console.
+
 ### The journal
 
 The same journal as the apps': one line per record with its time, level
@@ -222,7 +251,8 @@ the trial ends and the next one starts.
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
 | T30 | What a save backup, the album and the clock screens read: how many files the album holds, how many accounts and saves (64 at most), whether the clocks answer. No name, file or time is logged | `caps:a`, `acc`, `fsp-srv`, `time` |
-| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t40)); never ticked by default | `serviceDispatch` |
+| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t41)); never ticked by default | `serviceDispatch` |
+| T41 (`writes`) | Unlocking through the [rescue plugin](#the-rescue-plugin-switch-2), then locking again; never ticked by default | the SD, `serviceDispatch` |
 | T38, T39 (`writes`) | Unlinking the phone app and deleting the parental controls, which cannot be undone; never ticked by default | `serviceDispatch` |
 | T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
@@ -360,7 +390,7 @@ stops answering but the program lives, nothing can be drawn any more: the run
 goes on to the report, any button then leaves, and the console should be
 restarted. Run it from the album and from over a game. Not run on a console yet.
 
-### The write trials (T31 to T40)
+### The write trials (T31 to T41)
 
 Each one is ticked alone, after its own confirmation, for one run: it is never
 saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the

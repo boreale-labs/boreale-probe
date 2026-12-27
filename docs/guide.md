@@ -414,8 +414,11 @@ does not prove the rescue (with a PIN set), nothing else is written in that run.
 | T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
 | T40 | The PIN set to 0000 without that screen, read back, then yours put back. With no PIN, 0000 is set and stays | 1203, 1208 |
 
-**Never locked out.** The only PIN the probe sets is **0000**, so that the
-controls can always be turned off by hand in the settings. A console may have no
+**Never locked out.** The only PIN the probe sets is **0000**. **T39** removes
+the parental controls and that PIN from the probe itself, with no network and no
+phone app (untried on a console; a `RESCUE` file saying `delete` asks the same).
+Nintendo documents removing them in the console's settings too, which is not
+checked on an offline Switch 2. A console may have no
 PIN and no parental controls: then **T40 sets 0000 and leaves it** (untried on a
 console); without it, nothing that restricts is written (VR, level, custom
 settings, play timer, unlock): the line says `blocked`. On T37's screen, type

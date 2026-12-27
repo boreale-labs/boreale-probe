@@ -133,13 +133,13 @@ T38 and T39 are never asked of the plugin.
 
 **Try the probe alone first.** Then:
 
-1. Unzip onto the root of the SD card. You get `kaihen/plugins/boreale-probe.nso`
-   and `boreale-rescue.nso` ([below](#the-rescue-plugin-switch-2)), and the folder
-   `kaihen/plugins/boreale-probe/` (`toolbox.json`, `flags/manual.flag`). The
-   `.nso` go at the top of `kaihen/plugins/`, which every kaiHEN loads; a recent
-   one (SeanHeuc 20261219.1) then moves each into the folder of its name. The
-   probe's plugin does not start at boot there; on an older kaiHEN it does, and
-   leaves at once. `kaihen/plugin-status.txt` says what was started.
+1. Unzip onto the root of the SD card. You get two folders,
+   `kaihen/plugins/boreale-probe/` and `boreale-rescue/`
+   ([below](#the-rescue-plugin-switch-2)). **Neither starts with kaiHEN**
+   (`"auto_start": false`): kaiHEN waits without limit for a plugin it starts, so
+   one that dies early would freeze the loading. The probe starts them once the
+   console is up. It takes kaiHEN SeanHeuc 20261219.1 or one that loads plugin
+   folders; an older one ignores them.
 2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
 3. The **Apps** tab shows each function from the app and, on a chip, from the
    plugin. The report ends with the same, side by side.
@@ -149,23 +149,19 @@ removes that file before anything else, so one request is one run. A step that
 once did not come back is written down and never tried again; delete
 `plugin-switch2.txt` to try it again.
 
-An older kaiHEN (20261201.1) cannot start a plugin from a homebrew, and T24 says so. The
-request then stays on the card: restart kaiHEN, which runs the plugin, then run
-T24 again to read the result.
-
 **Risk.** Untried on a console. A plugin that faults can freeze the console or
 raise an error screen: hold the power button to restart it. kaiHEN does not
 come back by itself after a restart.
 
-**To remove it**, delete `kaihen/plugins/boreale-probe.nso`, the folder
-`kaihen/plugins/boreale-probe/` and `config/boreale/probe/plugin-switch2.go`, if
-there, then restart the console.
+**To remove it**, delete the folder `kaihen/plugins/boreale-probe/` and
+`config/boreale/probe/plugin-switch2.go`, if it is there.
 
 ### The rescue plugin (Switch 2)
 
-The same download also holds `kaihen/plugins/boreale-rescue.nso`. kaiHEN starts
-it at boot and it stays; after 15 seconds it looks for one file every two
-seconds, and until that file is there it opens no service and touches nothing.
+The same download also holds `kaihen/plugins/boreale-rescue/`. **It does not
+start with kaiHEN**: **T41** starts it, and it stays until the console restarts.
+It looks for one file every two seconds, and until that file is there it opens
+no service and touches nothing.
 
 | `config/boreale/probe/RESCUE` (or `RESCUE.txt`) | What the plugin does |
 |---|---|
@@ -179,17 +175,17 @@ did to `config/boreale/probe/rescue.txt`. The PIN is never written or logged.
 console. Use a plugin that serves the card over FTP or USB (MTP), set up
 beforehand, such as [sys-haze](https://github.com/ppkantorski/sys-haze) (USB).
 
-**What it cannot do.** It runs only while kaiHEN does. After a restart or a
-crash it is gone until kaiHEN is started again; if the parental controls stop you
-from starting it, the plugin cannot help.
+**What it cannot do.** It runs only from the T41 that started it until the
+console restarts or kaiHEN stops. Run T41 again after every restart; if the
+parental controls stop you from getting there, the plugin cannot help.
 
-**Try it before you need it**: copy the plugin, restart kaiHEN, then run **T41**.
-T41 writes the file, waits for the console to unlock (`proven`), and locks it
-again. `no answer` means the plugin is not running. T41 does not try `delete`:
-T39 is the trial of that command. Nothing was run on a console yet.
+**Try it before you need it**: copy the plugin, then run **T41**. It starts the
+plugin, writes the file, waits for the console to unlock (`proven`), and locks
+it again. `no answer` means the plugin is not running. T41 does not try
+`delete`: T39 is the trial of that command. Nothing was run on a console yet.
 
-**To remove it**, delete `kaihen/plugins/boreale-rescue.nso` (or the folder
-`boreale-rescue/`, on a newer kaiHEN) and restart the console.
+**To remove it**, delete the folder `kaihen/plugins/boreale-rescue/` and restart
+the console.
 
 ### The journal
 

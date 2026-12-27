@@ -18,7 +18,7 @@ extern "C" {
 
 // ---- the trials ----
 
-#define PROBE_TEST_MAX 16
+#define PROBE_TEST_MAX 24
 
 typedef struct {
     const char *id;         // "T1"
@@ -32,7 +32,7 @@ typedef struct {
 } ProbeTestInfo;
 
 // In the order the probe runs them: cheap and inert first, the ones that act
-// (T24, T20 to T23) and the long watch last. A trial that acts has a `warning`; it is
+// (T24, T20 to T23, and T26 the display) and the long watch last. A trial that acts has a `warning`; it is
 // never ticked by default and never restored from the selection file.
 extern const ProbeTestInfo PROBE_TESTS[];
 extern const size_t        PROBE_TEST_COUNT;

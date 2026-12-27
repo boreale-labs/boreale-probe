@@ -114,6 +114,10 @@ static void parse_app(ProbeParsed *out, const char *line)
         if (where) take(out->platform, sizeof(out->platform), where + 2, strlen(where + 2));
         return;
     }
+    if (!strncmp(line, "memory=", 7)) {
+        take(out->memory, sizeof(out->memory), line + 7, strlen(line + 7));
+        return;
+    }
     if (strncmp(line, "  ", 2) != 0 || out->app_count >= PROBE_PARSED_APPS) return;
     ProbeParsedApp *a = &out->apps[out->app_count];
     const char *p = word(line, a->key, sizeof(a->key));
@@ -326,6 +330,7 @@ static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParse
     console_row(d, "Mode", a->mode, b->mode);
     // Reports from before the line have nothing to set beside it.
     if (a->platform[0] && b->platform[0]) console_row(d, "System software", a->platform, b->platform);
+    if (a->memory[0] && b->memory[0]) console_row(d, "Memory", a->memory, b->memory);
     // kaiHEN's own line: absent means the card had no such file.
     // A long line is shown from just before where the two part, so the difference is on screen.
     if (strcmp(a->hen, b->hen) != 0) {

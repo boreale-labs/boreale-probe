@@ -6,6 +6,7 @@
 // Switch (libnx; also the control run on a Switch 1) and for the Switch 2
 // (libounce, __SWITCH2__), see docs/guide.md.
 //
+// T26 (probe_gpu.c) draws a test scene with the apps' graphics library.
 // The two HOME-button trials T20 and T21 drive the LED and block HOME for a few
 // seconds, then undo it. T22 and T23 (probe_ldn.c) take the console off its Wi-Fi
 // to measure a direct link with a second console, then give it back. Nothing else
@@ -32,6 +33,7 @@
 #include "core/sys_platform.h"
 #include "probe_apps.h"
 #include "probe_gfx.h"
+#include "probe_gpu.h"
 #include "probe_ldn.h"
 #include "probe_menu.h"
 #include "probe_net.h"
@@ -106,6 +108,7 @@ static void fact(ProbeFactId id, bool ok, u32 rc, const char *note)
 
 // The screen and the pad: s_screen is true while the text console is up.
 static bool     s_screen;
+static bool     s_window_lost;   // the display trial could not give the window back
 static bool     s_have_pad;
 static PadState s_pad;
 static u64      s_last_draw_ms;
@@ -281,6 +284,9 @@ static void present(bool finished)
     if (s_view.update) probe_view_update(&canvas, &s_font, s_view.update);
     framebufferEnd(&s_display.fb);
 }
+
+// The screen again after the display trial: the framebuffer it had, on the free window.
+static bool start_screen_again(void) { return try_display(s_display.width, s_display.height); }
 
 static void draw_run(bool finished)
 {
@@ -791,6 +797,21 @@ static void t14_applications(void)
     t_end("T14");
 }
 
+// The heap left: blocks taken until malloc refuses, then all freed. No page is
+// written, the heap being mapped whole at start.
+static int free_heap_mib(void)
+{
+    static void *held[256];
+    size_t n = 0, total = 0;
+    for (size_t mib = 256; mib; mib /= 2)
+        while (n < sizeof(held) / sizeof(held[0]) && (held[n] = malloc(mib << 20)) != NULL) {
+            n++;
+            total += mib;
+        }
+    while (n) free(held[--n]);
+    return (int)total;
+}
+
 // T12: the cores and priorities the program runs with, the memory the system
 // gives it, and the biggest block it can allocate. An NRO's, as the baseline of
 // a plugin's (which is measured by the plugin lot, not here).
@@ -821,7 +842,157 @@ static void t12_resources(void)
         largest = mib;
     }
     probe_log(&s_log, "T12 largest_malloc_mib=%u (power of two, up to 256)", (unsigned)largest);
+    s_facts.free_mib = free_heap_mib();
+    probe_log(&s_log, "T12 heap_free_mib=%d launch=%s heap_override=%d", s_facts.free_mib, probe_launch_name(s_facts.launch),
+              envHasHeapOverride() ? 1 : 0);
+    result("%d MiB free, %s", s_facts.free_mib, s_facts.launch == ProbeLaunch_Album ? "album" : s_facts.launch == ProbeLaunch_Game ? "over a game" : "?");
     t_end("T12");
+}
+
+// ---- T25: the two readings Pulka's installs and checks need ----
+
+// A step that took the program down last time is not tried again in the same
+// selection; true when it may run.
+static bool step_may_run(const char *test, const char *step)
+{
+    if (!probe_state_step_crashed(&s_state, test, step)) return true;
+    probe_logl(&s_log, ProbeLevel_Warning, "%s %s skipped: it did not come back last run", test, step);
+    return false;
+}
+
+// The content storage and database of one memory: free room, how many titles'
+// records, and 16 bytes of one content file. Nothing is written; no id and no
+// byte read is logged.
+static Result ncm_read(NcmStorageId id, const char *name)
+{
+    NcmContentStorage storage;
+    Result rc = ncmOpenContentStorage(&storage, id);
+    probe_log(&s_log, "T25 ncm %s storage rc=%s", name, RC(rc));
+    if (R_FAILED(rc)) return rc;
+    s64 room = 0;
+    rc = ncmContentStorageGetFreeSpaceSize(&storage, &room);
+    probe_log(&s_log, "T25 ncm %s free rc=%s mib=%lld", name, RC(rc), (long long)(room >> 20));
+    if (R_SUCCEEDED(rc)) {
+        NcmContentId content;
+        s32 got = 0;
+        rc = ncmContentStorageListContentId(&storage, &content, 1, &got, 0);
+        probe_logl(&s_log, R_SUCCEEDED(rc) ? ProbeLevel_Debug : ProbeLevel_Warning, "T25 ncm %s list rc=%s got=%d", name, RC(rc), (int)got);
+        if (R_SUCCEEDED(rc) && got > 0) {
+            u8 bytes[16];
+            rc = ncmContentStorageReadContentIdFile(&storage, bytes, sizeof(bytes), &content, 0);
+            probe_log(&s_log, "T25 ncm %s read 16 bytes of one content rc=%s", name, RC(rc));
+        }
+    }
+    ncmContentStorageClose(&storage);
+    if (R_FAILED(rc)) return rc;
+    NcmContentMetaDatabase db;
+    rc = ncmOpenContentMetaDatabase(&db, id);
+    probe_log(&s_log, "T25 ncm %s database rc=%s", name, RC(rc));
+    if (R_FAILED(rc)) return rc;
+    NcmContentMetaKey key;
+    s32 total = 0, written = 0;
+    rc = ncmContentMetaDatabaseList(&db, &total, &written, &key, 1, NcmContentMetaType_Unknown, 0, 0, UINT64_MAX,
+                                    NcmContentInstallType_Full);
+    probe_log(&s_log, "T25 ncm %s records rc=%s total=%d", name, RC(rc), (int)total);
+    ncmContentMetaDatabaseClose(&db);
+    return rc;
+}
+
+static void t25_reads(void)
+{
+    t_begin("T25", "games' content database (ncm) and a key derivation (spl:mig)");
+    Result ncm_rc = 0, spl_rc = 0;
+    if (step_may_run("T25", "ncm")) {
+        state_step("ncm");
+        ncm_rc = ncmInitialize();
+        probe_log(&s_log, "T25 ncmInitialize rc=%s", RC(ncm_rc));
+        if (R_SUCCEEDED(ncm_rc)) {
+            ncm_rc = ncm_read(NcmStorageId_BuiltInUser, "built-in");
+            // A console without a card refuses this one: logged, not a failure.
+            ncm_read(NcmStorageId_SdCard, "sd-card");
+            ncmExit();
+        }
+        state_step(NULL);
+        fact(ProbeFact_Ncm, R_SUCCEEDED(ncm_rc), ncm_rc, NULL);
+    } else {
+        fact(ProbeFact_Ncm, false, 0, "the console stopped here last run");
+    }
+    if (step_may_run("T25", "spl:mig")) {
+        state_step("spl:mig");
+        spl_rc = splCryptoInitialize();
+        probe_log(&s_log, "T25 splCryptoInitialize rc=%s", RC(spl_rc));
+        if (R_SUCCEEDED(spl_rc)) {
+            // Derived from zeros: it proves the command answers, and yields no key of any use.
+            const u8 source[16] = {0};
+            u8 sealed[16];
+            spl_rc = splCryptoGenerateAesKek(source, 0, 0, sealed);
+            probe_log(&s_log, "T25 spl:mig GenerateAesKek rc=%s", RC(spl_rc));
+            splCryptoExit();
+        }
+        state_step(NULL);
+        fact(ProbeFact_Spl, R_SUCCEEDED(spl_rc), spl_rc, NULL);
+    } else {
+        fact(ProbeFact_Spl, false, 0, "the console stopped here last run");
+    }
+    result("ncm %s, spl:mig %s", s_facts.reads[ProbeFact_Ncm].state == ProbeRead_Ok ? "read" : "refused",
+           s_facts.reads[ProbeFact_Spl].state == ProbeRead_Ok ? "read" : "refused");
+    t_end("T25");
+}
+
+// ---- T26: the display, as the apps draw it ----
+
+static void gpu_step(const char *step) { state_step(step); }
+
+static bool gpu_keep_going(void)
+{
+    if (!appletMainLoop()) s_closing = true;
+    return !s_closing && !skip_requested();
+}
+
+static void gpu_drawing(void)
+{
+    s_facts.shown_mib = free_heap_mib();
+    probe_log(&s_log, "T26 memory with the display up: %d MiB free", s_facts.shown_mib);
+}
+
+static void t26_display(void)
+{
+    t_begin("T26", "display: a moving scene with the apps' graphics library");
+    const bool had_screen = s_screen;
+    if (had_screen) {   // the probe's own framebuffer holds the window
+        present(false);
+        s_screen = false;
+        framebufferClose(&s_display.fb);
+    }
+    const ProbeGpuHost host = {&s_log, gpu_step, gpu_keep_going, gpu_drawing};
+    ProbeGpuResult gpu;
+    probe_gpu_run(&host, &gpu);
+    if (gpu.stuck) s_window_lost = true;
+    else if (had_screen) {
+        s_screen = start_screen_again();
+        if (!s_screen) {
+            s_window_lost = true;
+            probe_logl(&s_log, ProbeLevel_Error, "T26 the probe's screen could not be opened again");
+        }
+    }
+    const ProbeFrames *f = &gpu.frames;
+    probe_log(&s_log, "T26 %ux%u frames=%u fps=%u worst_ms=%u late=%u", gpu.width, gpu.height, f->count, probe_frames_fps(f),
+              (unsigned)(f->worst_ns / 1000000ULL), f->slow);
+    char verdict[PROBE_DISPLAY_VERDICT];
+    probe_display_verdict(f, gpu.failed, gpu.stuck, s_facts.shown_mib, verdict, sizeof(verdict));
+    result("%s", verdict);
+    if (gpu.failed) {
+        fact(ProbeFact_Display, false, 0, gpu.stuck ? "the GPU stopped answering" : "it could not be set up");
+        probe_logl(&s_log, ProbeLevel_Error, "T26 %s", verdict);
+    } else if (f->count >= PROBE_FRAMES_ENOUGH) {
+        fact(ProbeFact_Display, true, 0, NULL);
+        if (!probe_frames_smooth(f)) probe_logl(&s_log, ProbeLevel_Warning, "T26 %s", verdict);
+    } else {
+        probe_logl(&s_log, ProbeLevel_Warning, "T26 stopped before %d frames: not measured", PROBE_FRAMES_ENOUGH);
+    }
+    if (s_window_lost)
+        probe_logl(&s_log, ProbeLevel_Error, "the screen cannot be given back: the run goes on, the report is on the card; restart the console after it");
+    t_end("T26");
 }
 
 // T13: the applet type, and what changes while the program is open: focus and
@@ -1512,8 +1683,8 @@ typedef void (*TestFn)(void);
 
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
-    t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t22_link_open, t23_link_join,
+    t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t12_resources,
+    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t26_display, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -1531,6 +1702,7 @@ static void run_selected(ProbeMask mask)
     s_have_plugin = false;
     build_context();
     s_facts.host = s_host;
+    s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");
@@ -2250,6 +2422,10 @@ int main(int argc, char **argv)
             conf_save();
             run_selected(mask);
             if (s_closing) break;
+            if (s_window_lost) {   // nothing can be drawn any more: any button leaves
+                wait_key();
+                break;
+            }
             notice = "The previous log was kept as probe-" PROBE_FLAVOR ".previous.log.";
             start  = probe_mask_unasked(mask);   // the direct link is confirmed for each run
             // A: back to the list; X: what the apps could do; R: the run's journal; + or B: quit.
@@ -2264,9 +2440,9 @@ int main(int argc, char **argv)
         run_selected((s_conf.mask | s_conf.acts) & ~s_state.crashed);
     }
 
-    if (s_screen) {
+    if (s_screen || s_window_lost) {
         ui_state("done");
-        framebufferClose(&s_display.fb);
+        if (s_screen) framebufferClose(&s_display.fb);
         font_close(&s_font);
         probe_view_display_font(NULL);
         font_close(&s_title_font);

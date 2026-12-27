@@ -6,10 +6,11 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It is **read only**, except for the five trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
+It is **read only**, except for the six trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
-wireless link with a second console. Each one always undoes what it did, is never
+wireless link with a second console. T26 takes the screen and draws on it with
+the graphics processor. Each one always undoes what it did, is never
 ticked by default, and the screen asks before it ticks one. Otherwise it opens and closes service sessions and calls read commands
 that PlayGuard already makes; it sends no PIN and no NAND write, and logs no
 serial number, account name or PIN.
@@ -48,9 +49,9 @@ it reads what the trials found.
 
 | Verdict | When |
 |---|---|
-| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14) |
-| `impossible` | every service that leads to it was refused (T1), or the trial that reads it failed |
-| `not measured` | the trial did not run or was skipped, T1 does not try the service (`ncm`), or it is a write: the probe makes none |
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26) |
+| `impossible` | every service that leads to it was refused (T1), the trial that reads it failed, or less memory is left with a screen up than the function is known to need |
+| `not measured` | the trial did not run or was skipped, T1 does not try the service, or it is a write: the probe makes none |
 
 The list starts with where the run was: **Switch 1 under Atmosphère**, or
 **Switch 2 under kaiHEN** with the plugins T19 found running and not started
@@ -66,6 +67,15 @@ Each console is only offered what it has. Under Atmosphère the list has no
 T18 nor T19 (both are about kaiHEN), T1 does not try `ldr:ro` (kaiHEN's
 session hides behind it), and nothing is read under `/kaihen`. Under kaiHEN
 nothing looks for Atmosphère.
+
+**Memory.** T12 reads the heap left and how the probe was started: from the
+album (applet mode) or over a game (application), which decides how much a
+program gets. T26 reads it again with the apps' framebuffers and graphics pools
+up. The report has both (`memory=...`). The only figures known for the apps are
+Pulka's own: 64 MiB beside its screen, 192 MiB while it installs a compressed
+game. PlayGuard has none: what it uses while it runs has never been measured, and
+the probe itself is smaller than either app, so read the figure as an upper bound.
+Run the probe both ways to compare.
 
 A service that opens is never enough for `possible`. It is what the console
 lets a program do, not what each app supports: PlayGuard does not support the
@@ -207,7 +217,7 @@ the trial ends and the next one starts.
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
-| T12 | Cores, priorities, memory, the largest block it can allocate | `svcGetInfo`, `svcGetThread*`, `malloc` |
+| T12 | Cores, priorities, memory, the largest block it can allocate, the heap left and how it was started | `svcGetInfo`, `svcGetThread*`, `malloc` |
 | T13 | The applet type; focus and operation mode while it is open, for 45 s (press HOME, sleep and wake, dock or undock) | `applet*` |
 | T17 | Which game is running, by every source an NRO can ask: `pm:dmnt`, `pm:info`, `ro:dmnt` (the plugin route to the game, Switch 2), the play log; verdict `AGREE`, `DIFFER`, `ONLY-ONE` or `NONE`. kaiHEN's `pluginRunningApplication()` is a plugin-runtime call and is not linked here: the plugin lot measures it | `pmdmnt`, `pminfo`, `kaihenGetApplicationProcess`, `pdm:qry` |
 | T18 | Eight harmless read-only supervisor calls, each tried once (`GetProcessList` is named but not called: the kernel ends the process that makes a call outside its list, seen on the Switch 2), beside the list kaiHEN gives `nx-ovlloader`'s process (an NRO's view, not a plugin's) | `svc*` |
@@ -216,6 +226,8 @@ the trial ends and the next one starts.
 | T21 | Does `appletBeginBlockingHomeButton` make HOME ignored? Three 10 s windows: the block, the short-and-long form, and a control without a block; verdict `BLOCKED`, `NOT-BLOCKED`, `UNKNOWN` or `REFUSED` | `appletBeginBlockingHomeButton*`, focus changes |
 | T22, T23 | Can two consoles link directly, and how fast: open or join a local wireless network, 256 MiB each way over TCP, on the default channel then on 5 GHz; the return of the Wi-Fi | `ldn*`, `nifmGetInternetConnectionStatus`, `pctl` 1035 and 1018 |
 | T14 | The first installed applications: id, NACP name and flags | `ns:am2`, `nsGetApplicationControlData` |
+| T25 | What installing and checking games needs: the content storage and database of the built-in memory and the SD card (free room, number of records, 16 bytes of one content), and a key derived from zeros through `spl:mig`. Nothing is written; no id, byte or key is logged | `ncm*`, `splCryptoGenerateAesKek` |
+| T26 (`acts`) | Can Aurore, so PlayGuard and Pulka, show its screen: device, two framebuffers at the screen's size, swapchain, two shaders, 240 moving squares for 8 s, then everything given back. Frames a second, late frames and the memory left | deko3d (Switch), drako3d (Switch 2) |
 
 ### Running T22 and T23 (direct link between two consoles)
 
@@ -261,6 +273,21 @@ None of these trials has been run on a Switch 2 yet. For **T17**, start the prob
 from the album (or from a game that loads NROs) with a game suspended behind it,
 then again from the Home menu: the two runs say whether the sources agree and
 what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, start kaiHEN again, run the probe, then delete the folder.
+
+### Running T26 (display)
+
+Tick T26 (A asks first) and run. The probe closes its own screen, shows squares
+drifting on dark blue for about eight seconds (B stops them), then comes back.
+The verdict reads `60 fps, 330 MiB free`, `slow: 31 fps (12 late)`,
+`stopped at shaders` or `GPU stopped answering`. It draws no text and no picture:
+it shows that the graphics library starts, compiles nothing on the console and
+keeps the rate, not that every screen of an app is right.
+
+If the console freezes, hold POWER to turn it off; if the program closes, start
+it again. The next start says it stopped in T26 and at which step. If the GPU
+stops answering but the program lives, nothing can be drawn any more: the run
+goes on to the report, any button then leaves, and the console should be
+restarted. Run it from the album and from over a game. Not run on a console yet.
 
 ### Running T20 and T21 (HOME-button LED and block)
 
@@ -347,8 +374,12 @@ as the raw value and as the number the system shows (`0x00000E15 (2021-0007)`).
 
 ## Build
 
-Two builds of the same source, from devkitPro's image; the Switch 2 build needs
-[ounce-devkit](https://github.com/ouncebrew/ounce-devkit) installed on top.
+Two builds of the same source. The Switch one needs devkitPro (libnx, deko3d,
+`uam`); the Switch 2 one needs
+[ounce-devkit](https://github.com/ouncebrew/ounce-devkit), drako3d and `uam2`,
+which Aurore's
+[image](https://github.com/boreale-labs/Aurore/tree/main/platforms/switch2/scripts)
+holds and CI uses.
 [boreale-link](https://github.com/boreale-labs/boreale-link) and
 [boreale-kit](https://github.com/boreale-labs/boreale-kit) are submodules under
 `library/` (or `LINK=` and `KIT=` point elsewhere).

@@ -30,7 +30,7 @@ PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
 CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c \
-            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_compare.c probe_update.c probe_net.c bl_kv.c \
+            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_compare.c probe_display.c probe_gpu.c probe_update.c probe_net.c bl_kv.c \
             pctl_ops.c pctl_dump.c pure.c fw_compat.c rescue.c time_ops.c \
             write_guard.c sysinfo.c sys_platform.c nacp.c nacp_read.c \
             bl_log.c bl_trace.c
@@ -47,22 +47,27 @@ ARCH     := $(SWITCH2_CPU) -mtp=soft -fPIE
 DEFS     := -D__SWITCH__ -D__SWITCH2__ -I$(DEVKITPRO)/portlibs/switch2/include
 LIBPATHS := -L$(DEVKITPRO)/portlibs/switch2/lib -L$(SDK)/lib -L$(PORTLIB)/lib
 NRO      := out/$(TARGET)-switch2.nro
+# drako3d is deko3d's API on the Switch 2's GPU; uam2 compiles its shaders.
+DKLIB    := drako3d
+UAM      := $(DEVKITPRO)/tools/bin/uam2
 else ifeq ($(PLATFORM),switch)
 SDK      := $(DEVKITPRO)/libnx
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 DEFS     := -D__SWITCH__
 LIBPATHS := -L$(SDK)/lib -L$(PORTLIB)/lib
 NRO      := out/$(TARGET).nro
+DKLIB    := deko3d
+UAM      := $(DEVKITPRO)/tools/bin/uam
 else
 $(error "PLATFORM is switch or switch2")
 endif
 
 BUILD   := build/$(PLATFORM)
-OFILES  := $(addprefix $(BUILD)/,$(CFILES:.c=.o)) $(BUILD)/probe_assets.o
+OFILES  := $(addprefix $(BUILD)/,$(CFILES:.c=.o)) $(BUILD)/probe_assets.o $(BUILD)/probe_shaders.o
 CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(ARCH) -std=gnu11 $(DEFS) \
            -I$(SDK)/include -I$(PORTLIB)/include $(INCLUDES) -DPROBE_VERSION=\"$(PROBE_BUILD)\"
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
-LIBS    := -lcurl -lzstd -lz -lnx -lm
+LIBS    := -lcurl -lzstd -lz -l$(DKLIB) -lnx -lm
 
 .PHONY: all test clean plugin
 all: $(NRO)
@@ -83,6 +88,14 @@ $(BUILD)/%.o: %.c | $(BUILD)
 # The screen's pictures and display face, linked in from assets/.
 $(BUILD)/probe_assets.o: probe_assets.S assets/sky.jpg assets/trees.png assets/sora_semibold.ttf | $(BUILD)
 	$(PREFIX)gcc $(ARCH) -Wa,-I,assets -c $< -o $@
+
+# The display trial's shaders (shaders/), compiled for this console's GPU.
+$(BUILD)/probe_vsh.dksh: shaders/probe_vsh.glsl | $(BUILD)
+	$(UAM) -s vert -o $@ $<
+$(BUILD)/probe_fsh.dksh: shaders/probe_fsh.glsl | $(BUILD)
+	$(UAM) -s frag -o $@ $<
+$(BUILD)/probe_shaders.o: probe_shaders.S $(BUILD)/probe_vsh.dksh $(BUILD)/probe_fsh.dksh
+	$(PREFIX)gcc $(ARCH) -Wa,-I,$(BUILD) -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(OFILES)
 	$(PREFIX)gcc $(LDFLAGS) $(OFILES) $(LIBPATHS) $(LIBS) -o $@

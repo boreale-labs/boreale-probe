@@ -416,7 +416,13 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
     int hx = 40;
     hint(canvas, font, &hx, FOOT_Y, "L R", "tabs");
     hint(canvas, font, &hx, FOOT_Y, "B", "back");
-    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, "What the console lets a program do, not what each app supports.", 14, C_MUTED);
+    char note[PROBE_WHY_MAX + 80] = "What the console lets a program do, not what each app supports.";
+    if (facts) {
+        char where[PROBE_WHY_MAX];
+        probe_platform_line(facts, where, sizeof(where));
+        snprintf(note, sizeof(note), "%s  ·  What a program may do, not what each app supports.", where);
+    }
+    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, note, 14, C_MUTED);
 }
 
 // ---- two reports ----

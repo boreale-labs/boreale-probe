@@ -28,6 +28,7 @@
 
 #include "core/nacp.h"
 #include "core/pctl_ops.h"
+#include "core/sys_platform.h"
 #include "probe_apps.h"
 #include "probe_gfx.h"
 #include "probe_ldn.h"
@@ -1039,6 +1040,8 @@ static void t19_plugin_status(void)
                     if (!eol) break;
                     p = eol + 1;
                 }
+                s_facts.plugins_running = (int)running;
+                s_facts.plugins_stopped = (int)not_started;
                 probe_log(&s_log, "T19 status lines=%u running=%u not_listed=%u not_started=%u other=%u", lines, running,
                           not_listed, not_started, other);
             }
@@ -1358,6 +1361,23 @@ static const TestFn TEST_FNS[] = {
     t13_applet,
 };
 
+// Atmosphère or kaiHEN, by boreale-kit's rule. The Switch 2 build only runs
+// under kaiHEN; the /kaihen folder tells a Switch 1 build run there.
+static ProbeHost probe_host(void)
+{
+#ifdef __SWITCH2__
+    const bool marker = true;
+#else
+    const bool marker = strcmp(entry_kind("/kaihen"), "dir") == 0;
+#endif
+    const SysPlatformFacts f = {.is_atmosphere = hosversionIsAtmosphere(), .kaihen_marker = marker};
+    switch (sys_platform_classify(&f)) {
+    case SysPlatform_Atmosphere: return ProbeHost_Atmosphere;
+    case SysPlatform_KaiHen:     return ProbeHost_KaiHen;
+    default:                     return ProbeHost_Unknown;
+    }
+}
+
 static void run_selected(ProbeMask mask)
 {
     sd_log_open();
@@ -1365,9 +1385,10 @@ static void run_selected(ProbeMask mask)
     day_start();
     probe_log_init(&s_log, sd_write, &s_sd, day_ms);
     probe_run_init(&s_run, mask);
-    memset(&s_facts, 0, sizeof(s_facts));
+    probe_facts_init(&s_facts);
     s_have_run = false;
     build_context();
+    s_facts.host = probe_host();
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");

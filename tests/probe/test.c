@@ -602,7 +602,7 @@ static void test_view(void)
         for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
             if (!strcmp(svc[i].name, "time:s") || !strcmp(svc[i].name, "es") || !strcmp(svc[i].name, "pctl:a") || !strcmp(svc[i].name, "pctl:s"))
                 svc[i].rc = 0x1015;
-        ProbeFacts facts = {.services = svc, .count = PROBE_SERVICE_COUNT};
+        ProbeFacts facts = {.services = svc, .count = PROBE_SERVICE_COUNT, .host = ProbeHost_KaiHen, .plugins_running = 4, .plugins_stopped = 1};
         facts.reads[ProbeFact_PlayLog].state = ProbeRead_Ok;
         facts.reads[ProbeFact_AppList].state = ProbeRead_Ok;
         facts.reads[ProbeFact_PlayTimer].state = ProbeRead_Ok;
@@ -1057,6 +1057,63 @@ static void test_compare(void)
     free(fdata);
 }
 
+// ---- Switch 2 under kaiHEN, Switch 1 under Atmosphère ----
+
+static void test_apps_platform(void)
+{
+    char why[PROBE_WHY_MAX], line[PROBE_WHY_MAX];
+    static ProbeService all[64];
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) all[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
+    ProbeFacts f;
+    probe_facts_init(&f);
+    f.services = all;
+    f.count    = PROBE_SERVICE_COUNT;
+
+    // The background agent is a module on Switch 1, a plugin nobody built on Switch 2.
+    f.host = ProbeHost_Atmosphere;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "Atmosphère module"));
+    f.host = ProbeHost_KaiHen;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "kaiHEN plugin") && !strstr(why, "Atmosph"));
+    f.plugins_running = 4;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "4 plugins"));
+
+    // A refusal to this program says nothing of a plugin's access, but it does of a module's.
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "ssl")) all[i].rc = 0x1015;
+    CHECK(can("playguard.agent", &f, NULL) == ProbeCan_NotMeasured);
+    f.host = ProbeHost_Atmosphere;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_No && strstr(why, "Atmosphère"));
+    // An app's refusal names the system it was refused under.
+    f.host = ProbeHost_KaiHen;
+    CHECK(can("pulka.server", &f, why) == ProbeCan_No && strstr(why, "ssl refused under kaiHEN"));
+
+    // The line that says where the run was.
+    probe_facts_init(&f);
+    CHECK(f.plugins_running < 0 && f.plugins_stopped < 0);
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "not identified"));
+    f.host = ProbeHost_KaiHen;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "Switch 2 under kaiHEN") && strstr(line, "plugins not read (T19)"));
+    f.plugins_running = 4;
+    f.plugins_stopped = 1;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "4 plugins running, 1 not started"));
+    f.plugins_running = 1;
+    f.plugins_stopped = 0;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "1 plugin running") && !strstr(line, "not started"));
+    f.host = ProbeHost_Atmosphere;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "Switch 1 under Atmosphère") && !strstr(line, "plugin") && !strstr(line, "kaiHEN"));
+
+    // The report's section opens with it, under a stable key.
+    static char text[PROBE_APPS_TEXT_MAX];
+    f.host = ProbeHost_KaiHen;
+    probe_apps_text(text, sizeof(text), &f);
+    CHECK(!strncmp(text, "platform=kaihen: Switch 2 under kaiHEN", 38));
+}
+
 int main(void)
 {
     test_lines();
@@ -1083,5 +1140,6 @@ int main(void)
     test_journal();
     test_apps();
     test_compare();
+    test_apps_platform();
     return CHECK_DONE("probe");
 }

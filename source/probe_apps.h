@@ -37,11 +37,23 @@ typedef struct {
     const char    *note;   // NULL, or why it failed without a code
 } ProbeRead;
 
+// What the console runs: Atmosphère and its modules (Switch 1), or kaiHEN and
+// its plugins (Switch 2). boreale-kit's sys_platform tells them apart.
+typedef enum { ProbeHost_Unknown = 0, ProbeHost_Atmosphere, ProbeHost_KaiHen } ProbeHost;
+
 typedef struct {
     const ProbeService *services;   // T1's answers; NULL when T1 did not run
     size_t              count;
     ProbeRead           reads[ProbeFact_Count];
+    ProbeHost           host;
+    int                 plugins_running;   // kaiHEN's, as T19 read them; -1: not read
+    int                 plugins_stopped;   // listed by kaiHEN as not started; -1: not read
 } ProbeFacts;
+
+// Nothing measured yet.
+void probe_facts_init(ProbeFacts *facts);
+// "Switch 2 under kaiHEN, 4 plugins running, 1 not started".
+void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap);
 
 typedef enum { ProbeProduct_PlayGuard = 0, ProbeProduct_Pulka, ProbeProduct_Count } ProbeProduct;
 

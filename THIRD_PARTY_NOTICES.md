@@ -59,6 +59,20 @@ the `memset`. It does not check
 the font file it is given; the probe only ever hands it the console's own shared
 fonts, which are system data, never a file from the SD card.
 
+## QR Code generator (MIT)
+
+`source/third_party/qrcodegen.{c,h}`, unchanged, v1.8.0 of
+[nayuki/QR-Code-generator](https://github.com/nayuki/QR-Code-generator) (`c/`),
+Copyright (c) Project Nayuki. The licence is in each file's header. The probe
+draws the report's QR codes with it.
+
+## quirc (ISC), host tests only
+
+`tests/third_party/quirc/`, unchanged, v1.2 of
+[dlbeer/quirc](https://github.com/dlbeer/quirc), Copyright (C) 2010-2012 Daniel
+Beer. Licence: [`tests/third_party/quirc/LICENSE`](tests/third_party/quirc/LICENSE).
+The tests read the drawn QR codes back with it; no released file contains it.
+
 ## deko3d and drako3d (zlib licence)
 
 The display trial (`source/probe_gpu.c`) links

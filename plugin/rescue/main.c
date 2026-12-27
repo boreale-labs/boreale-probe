@@ -123,6 +123,9 @@ int main(void)
     Handle ready = INVALID_HANDLE;
     if (R_FAILED(pluginRuntimeInitialize(&ready))) return 0;
     svcSignalEvent(ready);
+    // kaiHEN 20261201.1 starts plugins while it is still starting up, where one
+    // that holds the card open can hang the boot: the card waits until after.
+    svcSleepThread(15000000000ull);
 
     if (R_SUCCEEDED(fsInitialize())) {
         if (R_SUCCEEDED(fsOpenSdCardFileSystem(&s_sd))) {

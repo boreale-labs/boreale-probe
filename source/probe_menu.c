@@ -20,7 +20,7 @@
 #define ACTS_SD \
     "Writes a test file of up to 512 MB in the probe's folder, reads it back and erases it, keeping 1 GB free. It also sizes an empty file at 4 GB to learn the card's format. No other file is touched. B stops it."
 #define ACTS_PLUGIN \
-    "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
+    "Starts the boreale-probe plugin you copied to /kaihen/plugins. It only reads. If it crashes, restart the console; delete the plugin to remove it."
 // The writes (probe_write.h). Each one: the value is read and saved on the card,
 // written back as it is, changed, then put back, and read back every time.
 #define W_HOW " The value in place is saved on the card, written back as it is, changed, then put back. A console that refuses stops it at the first write."

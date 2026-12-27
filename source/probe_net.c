@@ -3,9 +3,11 @@
 #include "probe_net.h"
 
 #include <curl/curl.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
+#include <unistd.h>
 
 typedef struct {
     ProbeGet *get;
@@ -38,6 +40,16 @@ static int on_progress(void *ctx, curl_off_t total, curl_off_t got, curl_off_t u
     return 1;
 }
 
+// The download, for its owner alone to write.
+static FILE *create(const char *path)
+{
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return NULL;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) close(fd);
+    return f;
+}
+
 long probe_net_get(ProbeGet *get, char *err, size_t errcap)
 {
     get->len = 0;
@@ -49,7 +61,7 @@ long probe_net_get(ProbeGet *get, char *err, size_t errcap)
     long status = 0;
     Transfer t = {get, NULL, false};
     CURL *curl = NULL;
-    if (get->file && !(t.f = fopen(get->file, "wb"))) {
+    if (get->file && !(t.f = create(get->file))) {
         snprintf(err, errcap, "the SD card refused the download");
     } else if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK || !(curl = curl_easy_init())) {
         snprintf(err, errcap, "curl did not start");

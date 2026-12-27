@@ -1727,9 +1727,9 @@ static void conf_save(void)
 static void today(char out[11])
 {
     const time_t now = time(NULL);
-    const struct tm *day = localtime(&now);
+    struct tm day;
     out[0] = '\0';
-    if (day) strftime(out, 11, "%Y-%m-%d", day);
+    if (localtime_r(&now, &day)) strftime(out, 11, "%Y-%m-%d", &day);
 }
 
 // The dialog on screen while a transfer runs: B stops it.

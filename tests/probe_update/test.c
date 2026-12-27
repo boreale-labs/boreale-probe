@@ -2,6 +2,7 @@
 #include "check.h"
 #include "probe_update.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -78,7 +79,9 @@ static void test_sha(void)
 
 static void put_file(const char *path, const void *data, size_t n)
 {
-    FILE *f = fopen(path, "wb");
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    REQUIRE(fd >= 0);
+    FILE *f = fdopen(fd, "wb");
     REQUIRE(f);
     CHECK(fwrite(data, 1, n, f) == n);
     fclose(f);

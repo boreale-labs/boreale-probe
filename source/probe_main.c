@@ -2,7 +2,7 @@
 // writes the answers, as text, to the SD card (workbench#1048, plan
 // plans/playguard/etude-switch2-2026-12-18.md, lot K3). It reads by default: it
 // opens and closes sessions and calls read commands. The write trials, T31 to
-// T37, are ticked one by one for one run (probe_write.h). Built twice from this file: for the
+// T39, are ticked one by one for one run (probe_write.h). Built twice from this file: for the
 // Switch (libnx; also the control run on a Switch 1) and for the Switch 2
 // (libounce, __SWITCH2__), see docs/guide.md.
 //
@@ -1034,7 +1034,7 @@ static void t30_reads(void)
     t_end("T30");
 }
 
-// ---- T31 to T37: the writes (probe_write.h) ----
+// ---- T31 to T39: the writes (probe_write.h) ----
 
 static ProbeBackup s_backup;
 static bool        s_backup_taken;   // this run's values were saved
@@ -1123,19 +1123,51 @@ static void t37_write_pin(void)
         t_end("T37");
         return;
     }
+    bool had = false, has = false;
+    const uint32_t before = probe_write_pin_set(&had);
     state_step("pin");
     const Result rc = pctl_set_pin();
     state_step(NULL);
+    // The read back: whether a PIN is set, never which one.
+    const uint32_t after = probe_write_pin_set(&has);
+    probe_logl(&s_log, after ? ProbeLevel_Warning : ProbeLevel_Info, "T37 read back: PIN set before=%s after=%s",
+               before ? "unread" : had ? "yes" : "no", after ? "unread" : has ? "yes" : "no");
     probe_logl(&s_log, rc ? ProbeLevel_Warning : ProbeLevel_Info, "T37 pctlauthRegisterPasscode rc=%s", RC(rc));
     if (rc == NXM_RC_CANCELLED) {
         s_facts.reads[ProbeFact_WPin] = (ProbeRead){ProbeRead_NotTried, 0, "left with B"};
         result("left with B");
+    } else if (R_SUCCEEDED(rc) && (after || !has)) {
+        fact(ProbeFact_WPin, false, after, "the screen ran, but no PIN was read back");
+        result("the screen ran, no PIN read back");
     } else {
         fact(ProbeFact_WPin, R_SUCCEEDED(rc), rc, NULL);
-        result(R_SUCCEEDED(rc) ? "the screen ran" : "the screen failed");
+        result(R_SUCCEEDED(rc) ? "the screen ran, a PIN is set" : "the screen failed");
     }
     t_end("T37");
 }
+
+// T38 and T39: what nothing can put back. The values that can be read are saved
+// first, as a record.
+static void final_trial(ProbeFinal which, const char *what)
+{
+    const char *trial = PROBE_FINALS[which].trial;
+    t_begin(trial, what);
+    s_write_trial = trial;
+    const ProbeWriteOps writes = write_ops();
+    if (!s_backup_taken) {
+        backup_load(&s_backup);
+        s_backup_taken = probe_write_snapshot(&writes, &s_backup);
+    }
+    ProbeFinalOps ops = {.may_run = w_may_run, .step = w_step, .log = w_log};
+    probe_final_console(&ops);
+    const ProbeWriteResult r = probe_final_run(&ops, which, s_backup_taken ? &s_backup : NULL);
+    probe_facts_final(&s_facts, which, &r);
+    result("%s %s", PROBE_FINALS[which].key, probe_written_name(r.outcome));
+    t_end(trial);
+}
+
+static void t38_final_unpair(void) { final_trial(ProbeFinal_Unpair, "write, final: unlink the phone app"); }
+static void t39_final_delete(void) { final_trial(ProbeFinal_Delete, "write, final: delete parental controls"); }
 
 // ---- T26: the display, as the apps draw it ----
 
@@ -2076,7 +2108,7 @@ static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t30_reads, t12_resources,
     t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
     t28_network, t29_sd, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
-    t37_write_pin, t22_link_open, t23_link_join,
+    t37_write_pin, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
     t13_applet,
 };
 

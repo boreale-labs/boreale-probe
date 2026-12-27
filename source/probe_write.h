@@ -96,6 +96,31 @@ typedef struct {
     void (*log)(void *ctx, bool warning, const char *line);
 } ProbeWriteOps;
 
+// ---- what cannot be undone (T38, T39): one call, read before and after ----
+
+typedef enum {
+    ProbeFinal_Unpair = 0,  // T38: 1941, the phone app unlinked
+    ProbeFinal_Delete,      // T39: 1043, every parental control deleted
+    ProbeFinal_Count,
+} ProbeFinal;
+
+typedef struct { const char *key, *name, *trial; } ProbeFinalItem;
+
+extern const ProbeFinalItem PROBE_FINALS[ProbeFinal_Count];
+
+typedef struct {
+    void *ctx;
+    // Whether the thing to remove is there. A nonzero result code: not read.
+    uint32_t (*present)(void *ctx, ProbeFinal which, bool *there);
+    uint32_t (*act)(void *ctx, ProbeFinal which);
+    bool (*may_run)(void *ctx, const char *step);
+    void (*step)(void *ctx, const char *step);
+    void (*log)(void *ctx, bool warning, const char *line);
+} ProbeFinalOps;
+
+// `backup`: what was saved of the settings before, NULL when it could not be.
+ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, const ProbeBackup *backup);
+
 // The value to try in place of `before`: always a different one.
 void probe_write_change(ProbeWriteId id, const uint8_t *before, uint8_t *after, unsigned weekday);
 // Whether two values are the same setting (the clock, within a few seconds).

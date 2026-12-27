@@ -142,6 +142,40 @@ static const char *console_blocked(void *ctx, ProbeWriteId id)
     return NULL;
 }
 
+// 1403 IsPairingActive; 1206, the length of the PIN (parental controls have one).
+static uint32_t console_present(void *ctx, ProbeFinal which, bool *there)
+{
+    (void)ctx;
+    if (which == ProbeFinal_Unpair) {
+        u8 active = 0;
+        const Result rc = pctl_get(1403, &active, sizeof(active));
+        *there = active != 0;
+        return rc;
+    }
+    return probe_write_pin_set(there);
+}
+
+static uint32_t console_act(void *ctx, ProbeFinal which)
+{
+    (void)ctx;
+    // 1941 DeletePairing, 1043 DeleteSettings: neither takes nor returns anything.
+    return pctl_put(which == ProbeFinal_Unpair ? 1941 : 1043, NULL, 0);
+}
+
+void probe_final_console(ProbeFinalOps *ops)
+{
+    ops->present = console_present;
+    ops->act = console_act;
+}
+
+uint32_t probe_write_pin_set(bool *set)
+{
+    u32 length = 0;
+    const Result rc = pctl_get(1206, &length, sizeof(length));
+    *set = length != 0;
+    return rc;
+}
+
 void probe_write_console(ProbeWriteOps *ops)
 {
     ops->read = console_read;

@@ -299,12 +299,13 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
     const bool net = probe_test_network(index);
     const bool writes = PROBE_TESTS[index].writes;
     const bool keeps = !strcmp(PROBE_TESTS[index].id, "T37");   // the one that nothing can undo for you
-    say(canvas, title, x + 32, y + 24, net ? "This one uses the Internet" : writes ? "This one WRITES on the console" : "This one is not a read", 24, writes ? C_CORAL : C_AMBER);
+    const bool final = !strcmp(PROBE_TESTS[index].id, "T38") || !strcmp(PROBE_TESTS[index].id, "T39");
+    say(canvas, title, x + 32, y + 24, net ? "This one uses the Internet" : final ? "This one CANNOT be undone" : writes ? "This one WRITES on the console" : "This one is not a read", 24, writes ? C_CORAL : C_AMBER);
     char what[160];
     snprintf(what, sizeof(what), "%s  %s", PROBE_TESTS[index].id, PROBE_TESTS[index].title);
     fit(canvas, font, x + 32, y + 64, w - 64, what, 15, C_MUTED);
     const int ty = wrapped(canvas, font, x + 32, y + 102, w - 64, PROBE_TESTS[index].warning, 16, C_TEXT);
-    wrapped(canvas, font, x + 32, ty + 10, w - 64, net ? "The report holds no address, no network or server name and no password. Leave it unticked to stay offline." : keeps ? "It was never run on a Switch 2. If you are not sure of the PIN you would type, leave it unticked." : writes ? "Never run on a Switch 2. The log says each call before it is made. If it stops, do not switch it on again blindly: read the log." : "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
+    wrapped(canvas, font, x + 32, ty + 10, w - 64, net ? "The report holds no address, no network or server name and no password. Leave it unticked to stay offline." : final ? "Never run on a Switch 2. It is sent once, then read back. Leave it unticked unless you are ready to set this up again." : keeps ? "It was never run on a Switch 2. If you are not sure of the PIN you would type, leave it unticked." : writes ? "Never run on a Switch 2. The log says each call before it is made. If it stops, do not switch it on again blindly: read the log." : "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
     int hx = x + 32;
     hint(canvas, font, &hx, y + h - 48, "A", "tick it for this run");
     hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");

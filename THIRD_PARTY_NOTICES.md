@@ -58,3 +58,12 @@ are computed as `size_t` so they cannot overflow `int` before the allocation or
 the `memset`. It does not check
 the font file it is given; the probe only ever hands it the console's own shared
 fonts, which are system data, never a file from the SD card.
+
+## deko3d and drako3d (zlib licence)
+
+The display trial (`source/probe_gpu.c`) links
+[deko3d](https://github.com/devkitPro/deko3d) by fincs on the Switch and
+[drako3d](https://github.com/ouncebrew/drako3d), its API for the Switch 2's GPU,
+on the Switch 2. Its set-up follows the Switch video context of
+[Aurore](https://github.com/boreale-labs/Aurore)
+(`platforms/switch/src/switch_video.cpp`, Apache 2.0).

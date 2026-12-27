@@ -53,6 +53,7 @@ typedef struct {
     ProbeFileKind kind;
     char          version[40], flavor[12];
     char          utc[24], hos[16], firmware[24], mode[12], hen[200];
+    char          memory[96];     // the apps' "memory=" line: how it was started, what was left
     char          platform[96];   // the apps' "platform=" line: the system, and kaiHEN's plugins
     size_t        trial_count, service_count, app_count;
     ProbeParsedTrial   trials[PROBE_PARSED_TRIALS];

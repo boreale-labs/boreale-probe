@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "probe_display.h"
 #include "probe_text.h"
 
 #ifdef __cplusplus
@@ -26,6 +27,9 @@ typedef enum {
     ProbeFact_PlayTimer,      // T4: the play timer's settings and time left
     ProbeFact_PlayLog,        // T3: the play log
     ProbeFact_AppList,        // T14: the installed applications
+    ProbeFact_Ncm,            // T25: the games' content database and storage
+    ProbeFact_Spl,            // T25: a key derived through spl:mig
+    ProbeFact_Display,        // T26: the scene drawn
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -44,6 +48,9 @@ typedef struct {
     ProbeHost           host;
     int                 plugins_running;   // kaiHEN's, as T19 read them; -1: not read
     int                 plugins_stopped;   // listed by kaiHEN as not started; -1: not read
+    ProbeLaunch         launch;            // from the album, or over a game
+    int                 free_mib;          // the heap left, as T12 read it; -1: not read
+    int                 shown_mib;         // the same with a screen up (T26); -1: not read
 } ProbeFacts;
 
 // Nothing measured yet.
@@ -70,6 +77,11 @@ typedef struct {
 
 extern const ProbeFeature PROBE_FEATURES[];
 extern const size_t       PROBE_FEATURE_COUNT;
+
+// The memory (MiB) a function needs beside its screen, 0 when no figure is
+// known. Pulka's own (source/lantern_app/range_source.cpp): 128 for the largest
+// window of a compressed content, 64 for the screens and a fetch ahead.
+int probe_feature_needs_mib(const ProbeFeature *feature);
 
 #define PROBE_WHY_MAX       96
 #define PROBE_APPS_TEXT_MAX 4096

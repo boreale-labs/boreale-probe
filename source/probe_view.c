@@ -185,7 +185,7 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 
 // ---- the list ----
 
-#define ROW_H 35
+#define ROW_H 31
 #define LIST_X 40
 #define LIST_W 772
 #define SIDE_X 828
@@ -220,22 +220,22 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
         const int y = TOP + 12 + row++ * ROW_H;
-        checkbox(canvas, LIST_X + 28, y + 8, on, t->locked);
-        say(canvas, title, LIST_X + 62, y + 8, t->id, 15, on ? C_TEAL : C_FAINT);
+        checkbox(canvas, LIST_X + 28, y + 6, on, t->locked);
+        say(canvas, title, LIST_X + 62, y + 6, t->id, 15, on ? C_TEAL : C_FAINT);
         const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
         const uint32_t tag_color = probe_mask_has(crashed, i) ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
         int room = LIST_W - 122 - 28;
         if (tag) {
             const int w = font_width(font, tag, 13) + 20;
-            chip(canvas, font, LIST_X + LIST_W - 24 - w, y + 7, tag, tag_color);
+            chip(canvas, font, LIST_X + LIST_W - 24 - w, y + 5, tag, tag_color);
             room -= w + 8;
         } else if (t->seconds) {
             char s[16];
             snprintf(s, sizeof(s), "%u s", (unsigned)t->seconds);
-            right(canvas, font, LIST_X + LIST_W - 30, y + 10, s, 13, C_FAINT);
+            right(canvas, font, LIST_X + LIST_W - 30, y + 8, s, 13, C_FAINT);
             room -= 44;
         }
-        fit(canvas, font, LIST_X + 112, y + 8, room, t->title, 16, on ? C_TEXT : C_MUTED);
+        fit(canvas, font, LIST_X + 112, y + 6, room, t->title, 16, on ? C_TEXT : C_MUTED);
     }
 
     if (cursor < PROBE_TEST_COUNT) {
@@ -392,7 +392,7 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 // ---- what the apps could do ----
 
 #define APP_W 592
-#define APP_ROW 41
+#define APP_ROW 37
 
 void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts)
 {
@@ -420,9 +420,9 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
             char why[PROBE_WHY_MAX];
             const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
             const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
-            chip(canvas, font, x + 16, y + 9, probe_can_name(can), color);
-            fit(canvas, font, x + 130, y + 3, APP_W - 146, f->name, 15, C_TEXT);
-            fit(canvas, font, x + 130, y + 22, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
+            chip(canvas, font, x + 16, y + 7, probe_can_name(can), color);
+            fit(canvas, font, x + 130, y + 1, APP_W - 146, f->name, 15, C_TEXT);
+            fit(canvas, font, x + 130, y + 19, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
             y += APP_ROW;
         }
     }

@@ -808,6 +808,44 @@ static ProbeCan can(const char *key, const ProbeFacts *f, char *why)
     return probe_feature_verdict(ft, f, why ? why : scratch, PROBE_WHY_MAX);
 }
 
+static void test_display(void)
+{
+    ProbeFrames fr = {0};
+    char out[PROBE_DISPLAY_VERDICT];
+    probe_display_verdict(&fr, NULL, false, -1, out, sizeof(out));
+    CHECK(!strcmp(out, "stopped early") && probe_frames_fps(&fr) == 0);
+    for (int i = 0; i < 120; i++) probe_frames_add(&fr, 16666667ULL);
+    CHECK(probe_frames_fps(&fr) == 60 && probe_frames_smooth(&fr) && fr.slow == 0);
+    probe_display_verdict(&fr, NULL, false, 330, out, sizeof(out));
+    CHECK(!strcmp(out, "60 fps, 330 MiB free"));
+    for (int i = 0; i < 60; i++) probe_frames_add(&fr, 50000000ULL);
+    CHECK(!probe_frames_smooth(&fr) && fr.slow == 60 && fr.worst_ns == 50000000ULL);
+    probe_display_verdict(&fr, NULL, false, 330, out, sizeof(out));
+    CHECK(!strncmp(out, "slow: ", 6) && strstr(out, "(60 late)"));
+    probe_display_verdict(&fr, "shaders", false, -1, out, sizeof(out));
+    CHECK(!strcmp(out, "stopped at shaders"));
+    probe_display_verdict(&fr, "frames", true, -1, out, sizeof(out));
+    CHECK(!strcmp(out, "GPU stopped answering"));
+
+    CHECK(probe_launch_from_applet(0) == ProbeLaunch_Game && probe_launch_from_applet(2) == ProbeLaunch_Album);
+    CHECK(probe_launch_from_applet(-1) == ProbeLaunch_Unknown);
+    char line[96];
+    CHECK(!probe_memory_line(ProbeLaunch_Album, -1, -1, line, sizeof(line)) && !line[0]);
+    CHECK(probe_memory_line(ProbeLaunch_Album, 400, 330, line, sizeof(line)));
+    CHECK(!strcmp(line, "album (applet mode), 400 MiB free, 330 MiB with a screen up"));
+
+    const size_t t25 = probe_test_index("T26");
+    CHECK(probe_test_acts(t25) && !probe_mask_has(probe_mask_defaults(), t25) && !probe_mask_has(probe_mask_reads(), t25));
+    CHECK(probe_mask_has(probe_mask_defaults(), probe_test_index("T25")));
+
+    // The memory is read back from a report and compared.
+    static ProbeParsed p;
+    const char *report = "Boreale console probe 1.0.0 (switch1)\n\nid x\nT0 off\n"
+                         "\nWhat the apps could do on this console (from the results above; a session that opens is not a write that works):\nmemory=album (applet mode), 400 MiB free\n\nOverall: ok in 1 ms\n";
+    probe_report_parse(&p, report, strlen(report));
+    CHECK(!strcmp(p.memory, "album (applet mode), 400 MiB free"));
+}
+
 static void test_apps(void)
 {
     char why[PROBE_WHY_MAX];
@@ -828,8 +866,7 @@ static void test_apps(void)
         CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) == ProbeCan_NotMeasured);
     CHECK(can("playguard.timer-read", &f, why) == ProbeCan_NotMeasured && strstr(why, "T4"));
     CHECK(can("playguard.parental-write", &f, why) == ProbeCan_NotMeasured && strstr(why, "write"));
-    // ncm is not one of T1's services: said as such, not as "run T1".
-    CHECK(can("pulka.updates", &f, why) == ProbeCan_NotMeasured && strstr(why, "ncm") && strstr(why, "T1 does not try"));
+    CHECK(can("pulka.updates", &f, why) == ProbeCan_NotMeasured && strstr(why, "T25"));
 
     // The readings make the reads possible, and only them.
     for (int i = 0; i < ProbeFact_Count; i++) f.reads[i].state = ProbeRead_Ok;
@@ -839,6 +876,25 @@ static void test_apps(void)
     CHECK(can("pulka.comm", &f, why) == ProbeCan_Yes && strstr(why, "T2"));
     for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++)
         if (PROBE_FEATURES[i].writes) CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) != ProbeCan_Yes);
+
+    // The screens, and the functions that need two readings.
+    CHECK(can("pulka.screen", &f, why) == ProbeCan_Yes && strstr(why, "T26 drew it"));
+    CHECK(can("playguard.games-check", &f, NULL) == ProbeCan_Yes);
+    f.reads[ProbeFact_AppList].state = ProbeRead_NotTried;
+    CHECK(can("playguard.games-check", &f, why) == ProbeCan_NotMeasured && strstr(why, "T14"));
+    f.reads[ProbeFact_AppList].state = ProbeRead_Ok;
+    f.reads[ProbeFact_Spl] = (ProbeRead){ProbeRead_Failed, 0x1015, NULL};
+    CHECK(can("pulka.install", &f, why) == ProbeCan_No && strstr(why, "T25") && strstr(why, "0x00001015"));
+    CHECK(can("pulka.updates", &f, NULL) == ProbeCan_Yes);
+    f.reads[ProbeFact_Spl] = (ProbeRead){ProbeRead_Ok, 0, NULL};
+    // Too little memory left with a screen up: what Pulka's own figures ask for.
+    f.launch    = ProbeLaunch_Album;
+    f.shown_mib = 100;
+    CHECK(can("pulka.screen", &f, NULL) == ProbeCan_Yes && can("playguard.screen", &f, NULL) == ProbeCan_Yes);
+    CHECK(can("pulka.install", &f, why) == ProbeCan_No && strstr(why, "192 MiB") && strstr(why, "album"));
+    f.shown_mib = 30;
+    CHECK(can("pulka.screen", &f, why) == ProbeCan_No && strstr(why, "64 MiB"));
+    f.shown_mib = -1;
 
     // A reading alone is enough (T1 unticked).
     f.services = NULL;
@@ -1180,6 +1236,7 @@ int main(void)
     test_about_text();
     test_journal();
     test_apps();
+    test_display();
     test_compare();
     test_apps_platform();
     test_applicable();

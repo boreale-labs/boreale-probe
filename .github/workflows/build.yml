@@ -89,10 +89,10 @@ jobs:
             echo "$lib=$sha" | tee -a "$GITHUB_OUTPUT"
           done
 
-  # The same source built for the Switch (libnx) and for the Switch 2 (libounce,
-  # from ounce-devkit's [ounce] pacman repository, the way its Dockerfile
-  # installs it). The artifact is also how the maintainer gets a build for a
-  # console test.
+  # The same source built for the Switch (libnx, devkitPro's image) and for the
+  # Switch 2 (libounce and drako3d, the image Aurore publishes from
+  # platforms/switch2/scripts). The artifact is also how the maintainer gets a
+  # build for a console test.
   nro:
     needs: meta
     runs-on: ubuntu-26.04
@@ -102,7 +102,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platforms) }}
     container:
-      image: devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+      image: ${{ matrix.platform == 'switch2' && 'ghcr.io/boreale-labs/ounce-devkit-drako3d@sha256:1f61a042c8079ef47bc67b4f375266f967c987cf1b286f335c8884ce92c294ee' || 'devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282' }}
     env:
       LABEL: ${{ needs.meta.outputs.label }}
       PROBE_VERSION: ${{ needs.meta.outputs.version }}
@@ -117,26 +117,6 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.tag || github.sha }}
           submodules: true
-      - name: Fetch the devkit installer (ounce-devkit)
-        if: matrix.platform == 'switch2'
-        run: |
-          set -e
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends curl ca-certificates
-          # Its install.sh at a pinned commit, checked against its hash before it runs.
-          curl -fsSL -o install.sh https://raw.githubusercontent.com/ouncebrew/ounce-devkit/707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b/install.sh
-          echo "802206c5436ff768344680d119a3e7df2318efcc86680772a98e2f770be8b922  install.sh" | sha256sum -c -
-      - name: Install the Switch 2 devkit (ounce-devkit)
-        if: matrix.platform == 'switch2'
-        # As ounce-devkit's Dockerfile does: the compiler first, then its
-        # packages. Every dkp-pacman call is retried and falls back to the cache
-        # when pkg.devkitpro.org answers 403 to the runner.
-        uses: boreale-labs/.github/.github/actions/dkp-pacman@dd583509a0bff20065575f0233003acc6e14f2a9
-        with:
-          key: switch2
-          run: |
-            dkp-pacman -Sy --noconfirm devkitA64
-            sh install.sh
       - name: Build the probe
         run: |
           set -e

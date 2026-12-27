@@ -396,6 +396,8 @@ static size_t state_load(char *step)
     return fell;
 }
 
+static const char *entry_kind(const char *path);
+
 // Atmosphère or kaiHEN, by boreale-kit's rule. The Switch 2 build only runs
 // under kaiHEN; the /kaihen folder tells a Switch 1 build run there.
 static ProbeHost probe_host(void)

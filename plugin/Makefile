@@ -66,26 +66,6 @@ $(DIR)/toolbox.json: toolbox.json | $(DIR)
 $(RDIR)/toolbox.json: rescue/toolbox.json | $(RDIR)
 	cp $< $@
 
-$(BUILD)/rescue_main.o $(BUILD)/probe_rescue.o
-
-.PHONY: all
-all: $(NSO) $(DIR)/toolbox.json $(DIR)/flags/manual.flag $(RNSO) $(RDIR)/toolbox.json $(RDIR)/flags/manual.flag
-
-$(BUILD)/%.o: %.c | $(BUILD)
-	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
-
-$(BUILD)/boreale-probe.elf: $(OFILES)
-	$(PREFIX)gcc $(LDFLAGS) $(OFILES) $(LIBS) -o $@
-
-$(NSO): $(BUILD)/boreale-probe.elf | $(DIR)
-	$(DEVKITPRO)/tools/bin/elf2nso $< $@
-
-$(FLAG): | $(PLUGS)
-	mkdir -p $(dir $@) && : > $@
-
-$(PLUGS)/boreale-probe/toolbox.json: toolbox.json | $(FLAG)
-	cp $< $@
-
 $(BUILD)/rescue_main.o: rescue/main.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
 

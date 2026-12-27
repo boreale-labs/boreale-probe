@@ -1,5 +1,5 @@
-// The probe's rescue plugin (Switch 2 only). kaiHEN starts it at boot and it
-// stays, looking for the RESCUE file (source/probe_rescue.h) every two seconds;
+// The probe's rescue plugin (Switch 2 only). The probe starts it (T41), never
+// kaiHEN at boot: it stays until the console restarts, looking for the RESCUE file (source/probe_rescue.h) every two seconds;
 // until that file is there it opens no service and touches nothing. When it is,
 // it removes it, then lifts the parental controls until the console sleeps, or
 // deletes them, and writes what it did. It logs no PIN. The card cannot be taken
@@ -123,9 +123,6 @@ int main(void)
     Handle ready = INVALID_HANDLE;
     if (R_FAILED(pluginRuntimeInitialize(&ready))) return 0;
     svcSignalEvent(ready);
-    // kaiHEN 20261201.1 starts plugins while it is still starting up, where one
-    // that holds the card open can hang the boot: the card waits until after.
-    svcSleepThread(15000000000ull);
 
     if (R_SUCCEEDED(fsInitialize())) {
         if (R_SUCCEEDED(fsOpenSdCardFileSystem(&s_sd))) {

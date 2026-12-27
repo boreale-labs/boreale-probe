@@ -19,6 +19,7 @@
 #include <kaihen/plugin.h>
 
 #include "core/pctl_ops.h"
+#include "probe_pctl.h"
 #include "probe_plugin.h"
 
 #ifndef PROBE_VERSION
@@ -43,7 +44,7 @@ static ProbePlugin  s_before;   // the last result: what not to try again
 static void line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void line(const char *fmt, ...)
 {
-    char text[128];
+    char text[224];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(text, sizeof(text) - 1, fmt, ap);
@@ -215,6 +216,29 @@ static void firmware(void)
     setsysExit();
 }
 
+// Every read of probe_pctl.h, sent as it is: the run's last questions, so that
+// one that takes the plugin down costs no other answer.
+static void forced_parental(void)
+{
+    const u32 hos = hosversionGet();
+    for (size_t i = 0; i < PROBE_PCTL_COUNT; i++) {
+        const ProbePctlCmd *c = &PROBE_PCTL_CMDS[i];
+        char name[PROBE_PLUGIN_STEP_MAX];
+        snprintf(name, sizeof(name), "pctl:%s", c->step);
+        if (R_FAILED(pctl_ops_reinit())) break;
+        if (!step(name)) continue;
+        static ProbePctlReply reply;
+        probe_pctl_send(c, &reply);
+        char text[160];
+        probe_pctl_line(text, sizeof(text), c, &reply, hos);
+        line("%s=%s", name, text);
+        size_t n;
+        for (size_t from = 0; (n = probe_pctl_hex(text, sizeof(text), c, &reply, from)) != 0; from += n)
+            line("%s+%02X=%s", name, (unsigned)from, text);
+    }
+    pctl_ops_exit();
+}
+
 // The last result is read for the steps it never came back from, then kept
 // aside; false when there is no file to write to, or it is a newer probe's.
 static bool open_result(void)
@@ -253,6 +277,7 @@ static void run(void)
     network();
     resources();
     running_application();
+    forced_parental();
     line("end=1");
 }
 

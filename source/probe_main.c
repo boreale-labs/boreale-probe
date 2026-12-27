@@ -31,6 +31,7 @@
 
 #include "core/nacp.h"
 #include "core/pctl_ops.h"
+#include "probe_pctl.h"
 #include "core/sys_platform.h"
 #include "probe_apps.h"
 #include "probe_gfx.h"
@@ -695,6 +696,47 @@ static void t2_pctl_reads(void)
     const bool answered = R_SUCCEEDED(st.session_rc) && (st.safety_level_ok || st.restriction_enabled_ok);
     fact(ProbeFact_PctlRead, answered, st.session_rc, !answered && R_SUCCEEDED(st.session_rc) ? "no command answered" : NULL);
     t_end("T2");
+}
+
+// T27: every read of probe_pctl.h, sent as it is, whatever firmware it is
+// documented for. Each one has its own session and is written down before it is
+// sent: the one that takes the program down is not sent again.
+static void t27_pctl_forced(void)
+{
+    t_begin("T27", "pctl reads, forced (probe_pctl)");
+    const uint32_t hos = hosversionGet();
+    unsigned answered = 0, refused = 0, outside = 0;
+    for (size_t i = 0; i < PROBE_PCTL_COUNT && !s_closing; i++) {
+        const ProbePctlCmd *c = &PROBE_PCTL_CMDS[i];
+        if (probe_state_step_crashed(&s_state, "T27", c->step)) {
+            probe_logl(&s_log, ProbeLevel_Warning, "T27 %s skipped: it did not come back once", c->step);
+            continue;
+        }
+        const Result rc = pctl_ops_reinit();
+        if (R_FAILED(rc)) {
+            probe_logl(&s_log, ProbeLevel_Warning, "T27 no pctl session: rc=%s", RC(rc));
+            break;
+        }
+        probe_log(&s_log, "T27 trying %s", c->step);
+        state_step(c->step);
+        static ProbePctlReply reply;
+        probe_pctl_send(c, &reply);
+        state_step(NULL);
+        char line[200];
+        probe_pctl_line(line, sizeof(line), c, &reply, hos);
+        probe_logl(&s_log, reply.rc ? ProbeLevel_Warning : ProbeLevel_Info, "T27 %s", line);
+        size_t n;
+        for (size_t from = 0; (n = probe_pctl_hex(line, sizeof(line), c, &reply, from)) != 0; from += n)
+            probe_log(&s_log, "T27 %s +%02X: %s", c->step, (unsigned)from, line);
+        if (reply.rc) refused++;
+        else {
+            answered++;
+            if (probe_pctl_outside(c, hos)) outside++;
+        }
+    }
+    pctl_ops_exit();
+    result("%u answered (%u off-version), %u refused", answered, outside, refused);
+    t_end("T27");
 }
 
 // T4: the play timer as the Parental Controls app set it: set a limit there before the run.
@@ -1451,6 +1493,15 @@ static void t24_plugin(void)
         probe_logl(&s_log, s_plugin.finished ? ProbeLevel_Info : ProbeLevel_Warning, "T24 result finished=%d crashed_in=\"%s\" skipped=%u",
                    s_plugin.finished ? 1 : 0, s_plugin.crashed, (unsigned)s_plugin.skip_count);
         result("%s%s", s_plugin.finished ? "read" : "stopped at ", s_plugin.finished ? "" : s_plugin.crashed);
+        static char text[PROBE_PLUGIN_FILE_MAX];
+        const size_t n = sd_read_text(PROBE_PLUGIN_RESULT, text, sizeof(text));
+        for (size_t at = 0; at < n;) {
+            const char *end = memchr(text + at, '\n', n - at);
+            if (!end) break;
+            const size_t len = (size_t)(end - (text + at));
+            if (len > 5 && !strncmp(text + at, "pctl:", 5)) probe_log(&s_log, "T24 %.*s", (int)len, text + at);
+            at += len + 1;
+        }
     }
 #endif
     t_end("T24");
@@ -1715,7 +1766,8 @@ typedef void (*TestFn)(void);
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t26_display, t28_network, t22_link_open, t23_link_join,
+    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
+    t28_network, t22_link_open, t23_link_join,
     t13_applet,
 };
 

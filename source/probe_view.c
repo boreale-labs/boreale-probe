@@ -190,6 +190,7 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 #define LIST_W 772
 #define SIDE_X 828
 #define SIDE_W 412
+#define LIST_ROWS ((FOOT_Y - TOP - 24) / ROW_H)   // what fits above the hints; more scrolls
 
 void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeHost host, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
 {
@@ -208,7 +209,15 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         rows++;
     }
     focus_row += focus;
-    gfx_glass(canvas, LIST_X, TOP, LIST_W, rows * ROW_H + 24, 20, C_GLASS, C_EDGE);
+    // A list too long for the screen keeps the cursor's row in sight.
+    int cursor_row = 0;
+    for (size_t i = 0; i < cursor && i < PROBE_TEST_COUNT; i++) cursor_row += probe_test_applies(i, host) ? 1 : 0;
+    const int shown = rows < LIST_ROWS ? rows : LIST_ROWS;
+    const int first = cursor_row >= shown ? cursor_row - shown + 1 : 0;
+    focus_row -= (float)first;
+    if (focus_row < 0.0f) focus_row = 0.0f;
+    if (focus_row > (float)(shown - 1)) focus_row = (float)(shown - 1);
+    gfx_glass(canvas, LIST_X, TOP, LIST_W, shown * ROW_H + 24, 20, C_GLASS, C_EDGE);
 
     const int gy = TOP + 12 + (int)(focus_row * ROW_H + 0.5f);
     gfx_round_rect(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_FOCUS);
@@ -217,9 +226,11 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
     int row = 0;
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
         if (!probe_test_applies(i, host)) continue;
+        const int at = row++ - first;
+        if (at < 0 || at >= shown) continue;
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
-        const int y = TOP + 12 + row++ * ROW_H;
+        const int y = TOP + 12 + at * ROW_H;
         checkbox(canvas, LIST_X + 28, y + 8, on, t->locked);
         say(canvas, title, LIST_X + 62, y + 8, t->id, 15, on ? C_TEAL : C_FAINT);
         const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;

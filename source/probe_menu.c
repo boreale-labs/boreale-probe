@@ -31,6 +31,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false},
     {"T19", "/kaihen/plugin-status.txt and the plugins HEN lists",            NULL, 1,  false, true,  false, false},
     {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false},
+    {"T27", "Parental controls: every known read, forced",              NULL, 2,  false, false, false, false},
     {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false},
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},

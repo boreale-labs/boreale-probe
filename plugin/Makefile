@@ -23,7 +23,7 @@ DIR   := $(ROOT)/out/plugin/kaihen/plugins/boreale-probe
 NSO   := $(DIR)/boreale-probe.nso
 PROBE_BUILD ?= 0.0.0
 
-CFILES := main.c probe_plugin.c probe_apps.c probe_text.c \
+CFILES := main.c probe_plugin.c probe_apps.c probe_text.c probe_pctl.c probe_pctl_nx.c \
           pctl_ops.c pure.c fw_compat.c rescue.c time_ops.c write_guard.c sysinfo.c sys_platform.c \
           bl_kv.c bl_log.c bl_trace.c
 VPATH  := . $(ROOT)/source $(PG)/core $(KIT)/core $(LINK)/source

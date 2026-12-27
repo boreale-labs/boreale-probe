@@ -18,7 +18,7 @@ extern "C" {
 
 // ---- the trials ----
 
-#define PROBE_TEST_MAX 16
+#define PROBE_TEST_MAX 24
 
 typedef struct {
     const char *id;         // "T1"

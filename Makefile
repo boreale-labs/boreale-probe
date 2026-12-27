@@ -30,7 +30,7 @@ PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
 CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c \
-            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_compare.c probe_update.c probe_net.c bl_kv.c \
+            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_pctl.c probe_pctl_nx.c probe_compare.c probe_update.c probe_net.c bl_kv.c \
             pctl_ops.c pctl_dump.c pure.c fw_compat.c rescue.c time_ops.c \
             write_guard.c sysinfo.c sys_platform.c nacp.c nacp_read.c \
             bl_log.c bl_trace.c

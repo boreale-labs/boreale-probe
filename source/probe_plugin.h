@@ -10,6 +10,7 @@
 //   svc:<name>=0x<rc>   a session opened and closed (0 = opened)
 //   read:<what>=ok | 0x<rc> | nocmd | oldfw
 //   info:<key>=<text>
+//   pctl:<step>=<answer>   a forced read (probe_pctl.h); pctl:<step>+<offset>=<bytes>
 //   end=1               the run finished
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #pragma once
@@ -35,7 +36,7 @@ extern "C" {
 #define PROBE_PLUGIN_SERVICES 64
 #define PROBE_PLUGIN_SKIPS    16
 #define PROBE_PLUGIN_STEP_MAX 32
-#define PROBE_PLUGIN_FILE_MAX 8192
+#define PROBE_PLUGIN_FILE_MAX 16384
 
 typedef struct {
     bool         present;    // a schema 1 file

@@ -12,7 +12,8 @@ probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_
                   ../source/probe_apps.c ../source/probe_plugin.c ../source/probe_compare.c \
                   ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c
-TESTS          := probe probe_link
+probe_update_SRC := ../source/probe_update.c probe_update/test.c
+TESTS          := probe probe_link probe_update
 
 .PHONY: test
 test: $(addprefix $(OUT)/,$(TESTS))

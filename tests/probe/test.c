@@ -328,6 +328,27 @@ static void test_conf(void)
     CHECK(c.may_write && c.ui == ProbeUi_Auto && probe_mask_count(c.mask) == 1);   // an empty list: only the locked trial
 }
 
+static void test_conf_update(void)
+{
+    ProbeConf c;
+    char out[512];
+    // Off and unknown by default, and then not written.
+    probe_conf_parse(&c, NULL, 0);
+    CHECK(!c.update_daily && !c.update_checked[0] && !c.update_latest[0]);
+    CHECK(probe_conf_write(&c, c.mask, out, sizeof(out)) > 0 && !strstr(out, "update_"));
+    const char *text = "schema=1\ntests=T1\nupdate_daily=on\nupdate_checked=2026-12-27\nupdate_latest=0.2.0\n";
+    probe_conf_parse(&c, text, strlen(text));
+    CHECK(c.update_daily && !strcmp(c.update_checked, "2026-12-27") && !strcmp(c.update_latest, "0.2.0"));
+    const size_t n = probe_conf_write(&c, c.mask, out, sizeof(out));
+    CHECK(n > 0 && strstr(out, "update_daily=on\n") && strstr(out, "update_checked=2026-12-27\n") && strstr(out, "update_latest=0.2.0\n"));
+    ProbeConf back;
+    probe_conf_parse(&back, out, n);
+    CHECK(back.update_daily && !strcmp(back.update_latest, "0.2.0"));
+    const char *bad = "update_daily=maybe\nupdate_checked=yesterday-or-so\nupdate_latest=0123456789012345678901234567890\n";
+    probe_conf_parse(&c, bad, strlen(bad));
+    CHECK(!c.update_daily && !c.update_checked[0] && !c.update_latest[0]);
+}
+
 static void test_ui_wanted(void)
 {
     CHECK(probe_ui_wanted(ProbeUi_Auto, NULL, true));            // a proven screen: always
@@ -652,6 +673,17 @@ static void test_view(void)
         const size_t about_lines = probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_About, about, 0);
         CHECK(about_lines > 10 && about_lines <= PROBE_VIEW_TEXT_ROWS);   // it fits on one screen
         snprintf(name, sizeof(name), "about%s", sfx);
+        save_ppm(&c, name);
+        // The update dialog, over the about page.
+        const ProbeUpdateView found = {"Updates", "Boreale probe 1.3.0 is available. You have Boreale probe 1.2.3. Last checked 2026-12-27.\nCheck for updates every day: off.",
+                                       -1.0f, "update now", "every day: on", "later"};
+        probe_view_update(&c, &font, &found);
+        snprintf(name, sizeof(name), "update%s", sfx);
+        save_ppm(&c, name);
+        const ProbeUpdateView loading = {"Updates", "Downloading\xe2\x80\xa6", 0.6f, NULL, NULL, "cancel"};
+        probe_view_text(&c, &font, "switch", "1.2.3", ProbeTab_About, about, 0);
+        probe_view_update(&c, &font, &loading);
+        snprintf(name, sizeof(name), "download%s", sfx);
         save_ppm(&c, name);
         free(px);
     }
@@ -1268,6 +1300,7 @@ int main(void)
     test_home_verdict();
     test_trials_and_mask();
     test_conf();
+    test_conf_update();
     test_ui_wanted();
     test_run();
     test_run_state();

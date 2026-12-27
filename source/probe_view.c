@@ -296,6 +296,24 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
     hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");
 }
 
+void probe_view_update(Canvas *canvas, Font *font, const ProbeUpdateView *view)
+{
+    Font *title = title_font(font);
+    const int w = 780, h = 300, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+    dialog(canvas, x, y, w, h, C_EDGE);
+    say(canvas, title, x + 32, y + 24, view->title, 24, C_TEXT);
+    wrapped(canvas, font, x + 32, y + 76, w - 64, view->body, 16, C_TEXT);
+    if (view->progress >= 0.0f) {
+        const float p = view->progress > 1.0f ? 1.0f : view->progress;
+        gfx_round_rect(canvas, x + 32, y + 200, w - 64, 12, 6, C_EDGE);
+        if (p > 0.02f) gfx_round_rect(canvas, x + 32, y + 200, (int)((float)(w - 64) * p), 12, 6, C_TEAL);
+    }
+    int hx = x + 32;
+    if (view->a) hint(canvas, font, &hx, y + h - 48, "A", view->a);
+    if (view->y) hint(canvas, font, &hx, y + h - 48, "Y", view->y);
+    if (view->b) hint(canvas, font, &hx, y + h - 48, "B", view->b);
+}
+
 // ---- journal lines, shared by the run and the journal ----
 
 static uint32_t level_color(char level)
@@ -717,6 +735,7 @@ size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const cha
     int x = 40;
     hint(canvas, font, &x, FOOT_Y, "Up Down", "scroll");
     hint(canvas, font, &x, FOOT_Y, "B", "back");
+    if (tab == ProbeTab_About) hint(canvas, font, &x, FOOT_Y, "A", "updates");
     char pos[64];
     snprintf(pos, sizeof(pos), "lines %u-%u of %u", (unsigned)(total ? first + 1 : 0), (unsigned)(first + row), (unsigned)total);
     right(canvas, font, PAGE_W - 40, FOOT_Y + 4, pos, 14, C_TEXT);

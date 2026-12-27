@@ -82,6 +82,9 @@ typedef struct {
     ProbeMask   mask;
     ProbeMask   acts;        // `acts=`: used by a headless run, ignored by the screen (which asks)
     ProbeUiMode ui;
+    bool        update_daily;         // look for a newer probe once a day (off: only when asked)
+    char        update_checked[11];   // YYYY-MM-DD of the last check
+    char        update_latest[24];    // the newest release it saw
     bool        found;       // a file was read
     bool        may_write;   // false: newer schema, or lines lost
     char        kept[PROBE_CONF_KEEP];

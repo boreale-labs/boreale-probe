@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include <switch.h>
@@ -33,8 +34,10 @@
 #include "probe_gfx.h"
 #include "probe_ldn.h"
 #include "probe_menu.h"
+#include "probe_net.h"
 #include "probe_plugin.h"
 #include "probe_text.h"
+#include "probe_update.h"
 #include "probe_scene.h"
 #include "probe_view.h"
 
@@ -143,6 +146,7 @@ typedef struct {
 typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line, Scene_Reports, Scene_Compare } Scene;
 
 static Display s_display;
+static const char *s_self;   // this .nro, from argv[0]
 static Font    s_font;
 static Font    s_title_font;   // Sora, then the console's face for what it lacks
 static struct {
@@ -156,6 +160,7 @@ static struct {
     size_t      lines;
     float       focus;   // where the list's highlight stands, in rows
     size_t      cursor_report;
+    const ProbeUpdateView *update;   // the update dialog over the screen
     int         picked;  // the first report chosen, -1 for none
 } s_view;
 
@@ -273,6 +278,7 @@ static void present(bool finished)
         probe_view_run(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_run, finished);
         break;
     }
+    if (s_view.update) probe_view_update(&canvas, &s_font, s_view.update);
     framebufferEnd(&s_display.fb);
 }
 
@@ -1837,12 +1843,163 @@ static ProbeTab view_report(void)
     return view_scroll(ProbeTab_Report, text);
 }
 
+// ---- updates ----
+
+// The settings and what was last seen, kept in probe.conf.
+static void conf_save(void)
+{
+    if (!s_conf.may_write) return;
+    static char text[768];
+    const size_t n = probe_conf_write(&s_conf, s_conf.mask, text, sizeof(text));
+    if (n) sd_write_text(CONF_PATH, text, n);
+}
+
+static void today(char out[11])
+{
+    const time_t now = time(NULL);
+    struct tm day;
+    out[0] = '\0';
+    if (localtime_r(&now, &day)) strftime(out, 11, "%Y-%m-%d", &day);
+}
+
+// The dialog on screen while a transfer runs: B stops it.
+typedef struct {
+    ProbeUpdateView view;
+    u64             drawn;
+} Busy;
+
+static bool busy_tick(void *ctx, uint64_t got, uint64_t total)
+{
+    Busy *busy = (Busy *)ctx;
+    padUpdate(&s_pad);
+    if ((padGetButtonsDown(&s_pad) & HidNpadButton_B) || !appletMainLoop()) return false;
+    const u64 now = now_ms();
+    if (now - busy->drawn < 100) return true;
+    busy->drawn = now;
+    busy->view.progress = busy->view.progress >= 0.0f && total ? (float)((double)got / (double)total) : busy->view.progress;
+    s_view.update = &busy->view;
+    present(false);
+    return true;
+}
+
+// Asks GitHub for the latest release, and remembers what it said.
+static ProbeCheck update_check(ProbeManifest *m, char *err, size_t errcap)
+{
+    static char json[4096];
+    Busy busy = {{"Updates", "Checking for updates\xe2\x80\xa6", -1.0f, NULL, NULL, "cancel"}, 0};
+    busy_tick(&busy, 0, 0);
+    ProbeGet get = {.url = PROBE_MANIFEST_URL, .buf = json, .cap = sizeof(json), .tick = busy_tick, .ctx = &busy};
+    const long status = probe_net_get(&get, err, errcap);
+    s_view.update = NULL;
+    if (!status) return ProbeCheck_Failed;
+    ProbeCheck check = ProbeCheck_None;
+    if (status == 200) {
+        if (!probe_manifest_parse(m, json, get.len, strcmp(PROBE_FLAVOR, "switch2") ? "switch" : "switch2")) {
+            snprintf(err, errcap, "the release could not be read");
+            return ProbeCheck_Failed;
+        }
+        check = probe_version_compare(m->version, PROBE_VERSION) > 0 ? ProbeCheck_Newer : ProbeCheck_Latest;
+    } else if (status != 404) {
+        snprintf(err, errcap, "the server answered %ld", status);
+        return ProbeCheck_Failed;
+    }
+    today(s_conf.update_checked);
+    snprintf(s_conf.update_latest, sizeof(s_conf.update_latest), "%s", status == 200 ? m->version : "");
+    conf_save();
+    return check;
+}
+
+// Downloads beside this file, checks, swaps. True when the new one is in place.
+static bool update_install(const ProbeManifest *m, char *err, size_t errcap)
+{
+    const size_t len = s_self ? strlen(s_self) : 0;
+    char fresh[300], url[256];
+    if (len < 4 || strcasecmp(s_self + len - 4, ".nro") || (size_t)snprintf(fresh, sizeof(fresh), "%s.new", s_self) >= sizeof(fresh) ||
+        !probe_update_url(m, url, sizeof(url))) {
+        snprintf(err, errcap, "this start does not say which file to replace");
+        return false;
+    }
+    Busy busy = {{"Updates", "Downloading\xe2\x80\xa6", 0.0f, NULL, NULL, "cancel"}, 0};
+    busy_tick(&busy, 0, 0);
+    ProbeGet get = {.url = url, .file = fresh, .max = m->size, .tick = busy_tick, .ctx = &busy};
+    const long status = probe_net_get(&get, err, errcap);
+    s_view.update = NULL;
+    bool done = false;
+    if (status == 200) {
+        const char *bad = probe_update_check_file(fresh, m);
+        if (bad) snprintf(err, errcap, "%s", bad);
+        else if (!(done = probe_update_install(fresh, s_self))) snprintf(err, errcap, "the file could not be replaced");
+    } else if (status) {
+        snprintf(err, errcap, "the server answered %ld", status);
+    }
+    if (!done) remove(fresh);
+    return done;
+}
+
+// The update dialog over the About tab. `check` is what is already known.
+static void update_dialog(ProbeCheck check)
+{
+    ProbeManifest m = {0};
+    char err[96] = "", body[320], last[64];
+    for (;;) {
+        probe_update_body(body, sizeof(body), check, PROBE_VERSION, m.version[0] ? m.version : s_conf.update_latest, err);
+        last[0] = '\0';
+        if (s_conf.update_checked[0]) snprintf(last, sizeof(last), " Last checked %s.", s_conf.update_checked);
+        const size_t n = strlen(body);
+        snprintf(body + n, sizeof(body) - n, "%s\nCheck for updates every day: %s.", last, s_conf.update_daily ? "on" : "off");
+        const ProbeUpdateView view = {"Updates", body, -1.0f, check == ProbeCheck_Newer && m.version[0] ? "update now" : "check now",
+                                      s_conf.update_daily ? "every day: off" : "every day: on", "later"};
+        s_view.update = &view;
+        present(false);
+        const PKey k = wait_key();
+        s_view.update = NULL;
+        if (s_closing || k == PKey_B) return;
+        if (k == PKey_Y) {
+            s_conf.update_daily = !s_conf.update_daily;
+            conf_save();
+        } else if (k == PKey_A && check == ProbeCheck_Newer && m.version[0]) {
+            snprintf(body, sizeof(body),
+                     "Boreale probe will download version %s, check it, put it in place of this one and restart on it. Your settings are kept.",
+                     m.version);
+            const ProbeUpdateView confirm = {"Update now", body, -1.0f, "update now", NULL, "later"};
+            s_view.update = &confirm;
+            present(false);
+            PKey c = wait_key();
+            while (c != PKey_A && c != PKey_B && !s_closing) c = wait_key();
+            s_view.update = NULL;
+            if (c != PKey_A) continue;
+            if (update_install(&m, err, sizeof(err))) {
+                if (envHasNextLoad()) envSetNextLoad(s_self, s_self);
+                s_closing = true;   // the new one takes over (or the menu, to start it)
+                return;
+            }
+            check = ProbeCheck_Failed;
+        } else if (k == PKey_A) {
+            err[0] = '\0';
+            check = update_check(&m, err, sizeof(err));
+        }
+    }
+}
+
 // The standard facts of a homebrew: name, version, author, licence, source, credits.
 static ProbeTab view_about(void)
 {
     static char text[2048];
     probe_about_text(text, sizeof(text), PROBE_FLAVOR, PROBE_VERSION);
-    return view_scroll(ProbeTab_About, text);
+    s_view.first = 0;
+    for (;;) {
+        s_view.tab   = ProbeTab_About;
+        s_view.text  = text;
+        s_view.scene = Scene_Text;
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing || k == PKey_B) return ProbeTab_Trials;
+        if (k == PKey_L || k == PKey_R) return tab_beside(ProbeTab_About, k);
+        if (k == PKey_Up && s_view.first) s_view.first--;
+        else if (k == PKey_Down && s_view.first + PROBE_VIEW_TEXT_ROWS < s_view.lines) s_view.first++;
+        else if (k == PKey_A) update_dialog(probe_update_known(PROBE_VERSION, s_conf.update_latest));
+        if (s_closing) return ProbeTab_Trials;
+    }
 }
 
 // ---- two reports ----
@@ -2020,13 +2177,14 @@ static void ui_state(const char *word)
     sd_write_text(STATE_PATH, word, strlen(word));
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    s_self = argc > 0 && argv[0] ? argv[0] : NULL;
     s_t0 = armGetSystemTick();
     smInitialize();   // libnx's default init closes it again
     sd_mount();
     {
-        char text[512];
+        char text[768];
         const size_t n = sd_read_text(CONF_PATH, text, sizeof(text));
         probe_conf_parse(&s_conf, n ? text : NULL, n);
     }
@@ -2071,15 +2229,25 @@ int main(void)
     }
 
     if (s_screen) {
+        // The daily look, only when the person turned it on; offline it says nothing.
+        char day[11];
+        today(day);
+        if (day[0] && probe_update_due(s_conf.update_daily, s_conf.update_checked, day)) {
+            ProbeManifest m = {0};
+            char err[96] = "";
+            update_check(&m, err, sizeof(err));
+        }
+        if (!notice && probe_update_known(PROBE_VERSION, s_conf.update_latest) == ProbeCheck_Newer) {
+            static char newer[96];
+            snprintf(newer, sizeof(newer), "Boreale probe %s is available: press A on the About tab.", s_conf.update_latest);
+            notice = newer;
+        }
         if (!notice && !s_conf.found) notice = "No saved selection yet: the defaults are ticked.";
         for (;;) {
             const ProbeMask mask = menu(notice, start);
             if (!mask || s_closing) break;
-            if (s_conf.may_write) {   // the reads only: a trial that acts is never kept
-                static char text[512];
-                const size_t n = probe_conf_write(&s_conf, mask, text, sizeof(text));
-                if (n) sd_write_text(CONF_PATH, text, n);
-            }
+            s_conf.mask = mask;   // the reads only are written: a trial that acts is never kept
+            conf_save();
             run_selected(mask);
             if (s_closing) break;
             notice = "The previous log was kept as probe-" PROBE_FLAVOR ".previous.log.";

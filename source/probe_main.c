@@ -1180,7 +1180,11 @@ static uint32_t r_relock(void *ctx)
     return w->write(w->ctx, ProbeWrite_Unlock, &off);
 }
 
-static bool sd_exists(const char *path);
+static bool sd_exists(const char *path)
+{
+    FsDirEntryType type;
+    return s_sd.fs_open && R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, path, &type));
+}
 
 static bool r_ask(void *ctx) { (void)ctx; return sd_write_text(PROBE_RESCUE_FLAG, "\n", 1); }
 static bool r_pending(void *ctx) { (void)ctx; return sd_exists(PROBE_RESCUE_FLAG); }
@@ -1795,12 +1799,6 @@ static void t19_plugin_status(void)
 #define HEN_ACTION_START  1
 #define HEN_PHASE_DONE    3
 #define HEN_UNKNOWN       0x1ba0a
-
-static bool sd_exists(const char *path)
-{
-    FsDirEntryType type;
-    return s_sd.fs_open && R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, path, &type));
-}
 
 // The result on the card, into s_plugin; false when there is none to show.
 static bool plugin_read(void)

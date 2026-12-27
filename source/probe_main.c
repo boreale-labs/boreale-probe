@@ -44,6 +44,7 @@
 #include "probe_sd.h"
 #include "probe_plugin.h"
 #include "probe_reads_nx.h"
+#include "probe_rescue.h"
 #include "probe_write_nx.h"
 #include "probe_text.h"
 #include "probe_update.h"
@@ -1160,6 +1161,54 @@ static void t40_write_pin_direct(void)
     t_end("T40");
 }
 
+// T41: the rescue plugin, asked with its file as anyone would ask it.
+static uint32_t r_pin_set(void *ctx, bool *set) { (void)ctx; return probe_write_pin_set(set); }
+
+static uint32_t r_unlocked(void *ctx, bool *unlocked)
+{
+    const ProbeWriteOps *w = ctx;
+    uint8_t value = 0;
+    const uint32_t rc = w->read(w->ctx, ProbeWrite_Unlock, &value);
+    *unlocked = value != 0;
+    return rc;
+}
+
+static uint32_t r_relock(void *ctx)
+{
+    const ProbeWriteOps *w = ctx;
+    const uint8_t off = 0;
+    return w->write(w->ctx, ProbeWrite_Unlock, &off);
+}
+
+static bool r_ask(void *ctx) { (void)ctx; return sd_write_text(PROBE_RESCUE_FLAG, "\n", 1); }
+static bool r_pending(void *ctx) { (void)ctx; return sd_exists(PROBE_RESCUE_FLAG); }
+static bool r_withdraw(void *ctx) { (void)ctx; return R_SUCCEEDED(fsFsDeleteFile(&s_sd.fs, PROBE_RESCUE_FLAG)); }
+static void r_wait(void *ctx, unsigned ms) { (void)ctx; svcSleepThread((s64)ms * 1000000); }
+
+static void r_line(void *ctx, const char *text) { (void)ctx; w_log(NULL, false, text); }
+
+static void t41_rescue(void)
+{
+    t_begin("T41", "write: unlock through the rescue plugin");
+    s_write_trial = "T41";
+    if (!step_may_run("T41", "rescue")) {
+        result("skipped: it stopped here once");
+        t_end("T41");
+        return;
+    }
+    ProbeWriteOps writes = write_ops();
+    const ProbeRescueTrialOps ops = {
+        .pin_set = r_pin_set, .unlocked = r_unlocked, .relock = r_relock, .ask = r_ask,
+        .pending = r_pending, .withdraw = r_withdraw, .wait = r_wait, .line = r_line, .ctx = &writes,
+    };
+    state_step("rescue");
+    const ProbeRescued r = probe_rescue_trial(&ops);
+    state_step(NULL);
+    probe_facts_rescue(&s_facts, r);
+    result("rescue %s", probe_rescued_name(r));
+    t_end("T41");
+}
+
 // T38 and T39: what nothing can put back. The values that can be read are saved
 // first, as a record.
 static void final_trial(ProbeFinal which, const char *what)
@@ -2122,7 +2171,7 @@ static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t30_reads, t12_resources,
     t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
     t28_network, t29_sd, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
-    t37_write_pin, t40_write_pin_direct, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
+    t37_write_pin, t40_write_pin_direct, t41_rescue, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
     t13_applet,
 };
 

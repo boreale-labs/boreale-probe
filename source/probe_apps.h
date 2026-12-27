@@ -15,6 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "probe_rescue.h"
 #include "probe_display.h"
 #include "probe_nettest.h"
 #include "probe_sd.h"
@@ -56,6 +57,7 @@ typedef enum {
     ProbeFact_WUnpair,
     ProbeFact_WDelete,
     ProbeFact_WPinDirect,  // T40
+    ProbeFact_WRescue,     // T41
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -98,6 +100,8 @@ void probe_facts_sd(ProbeFacts *facts, const ProbeSdResult *result);
 void probe_facts_write(ProbeFacts *facts, ProbeWriteId id, const ProbeWriteResult *result);
 // The same, for T40.
 void probe_facts_pin(ProbeFacts *facts, const ProbeWriteResult *result);
+// The same, for T41.
+void probe_facts_rescue(ProbeFacts *facts, ProbeRescued result);
 // The same, for T38 and T39.
 void probe_facts_final(ProbeFacts *facts, ProbeFinal which, const ProbeWriteResult *result);
 // Nothing measured yet.

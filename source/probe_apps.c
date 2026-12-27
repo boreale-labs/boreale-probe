@@ -19,22 +19,24 @@
 #define PK ProbeProduct_Pulka
 
 const ProbeFeature PROBE_FEATURES[] = {
+    {PG, "playguard.screen",         "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
     {PG, "playguard.parental-read",  "Read the parental controls",       {PCTL_ANY},   ProbeFact_PctlRead,  false, NULL},
     {PG, "playguard.parental-write", "Change the age rating or the PIN", {PCTL_WRITE}, -1,                  true,  NULL},
     {PG, "playguard.timer-read",     "Read the play time left",          {PCTL_ANY},   ProbeFact_PlayTimer, false, NULL},
     {PG, "playguard.timer-write",    "Set a limit or a bedtime",         {PCTL_WRITE}, ProbeFact_PlayTimer, true,  NULL},
     {PG, "playguard.play-log",       "Show the play time per game",      {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
     {PG, "playguard.games",          "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
-    {PG, "playguard.games-check",    "Check the games' files",           {"ns:am2", "ncm"}, -1,             false, "no trial reads them"},
+    {PG, "playguard.games-check",    "Check the games' files",           {"ns:am2", "ncm"}, ProbeFact_Ncm,  false, NULL},
     {PG, "playguard.games-delete",   "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
-    {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, -1,  true,  NULL},
+    {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, ProbeFact_Ncm, true, NULL},
     {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   -1,                  false, "no trial reads the album"},
     {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   -1,                  true,  NULL},
     {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false, NULL},
+    {PK, "pulka.screen",             "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
     {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, -1, false, "no trial uses the network"},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
-    {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     -1,                  false, "no trial reads them"},
-    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, -1, true, NULL},
+    {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     ProbeFact_Ncm,       false, NULL},
+    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, NULL},
     {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  NULL},
     {PK, "pulka.homebrew",           "Install homebrew on the SD card",  {"fsp-srv", BSD, "ssl"}, -1,       true,  NULL},
     {PK, "pulka.saves",              "Back up game saves",               {"acc:u0", "fsp-srv"}, -1,         false, "no trial reads a save"},
@@ -47,6 +49,7 @@ void probe_facts_init(ProbeFacts *facts)
 {
     memset(facts, 0, sizeof(*facts));
     facts->plugins_running = facts->plugins_stopped = -1;
+    facts->free_mib = facts->shown_mib = -1;
 }
 
 // The one part that runs without the app: an Atmosphère module on Switch 1, a
@@ -75,7 +78,21 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
     }
 }
 
-static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14"};
+static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26"};
+
+// The second reading a function needs, -1 for none.
+static int also_read(const ProbeFeature *feature)
+{
+    if (!strcmp(feature->key, "playguard.games-check")) return ProbeFact_AppList;
+    if (!strcmp(feature->key, "playguard.forwarder") || !strcmp(feature->key, "pulka.install")) return ProbeFact_Spl;
+    return -1;
+}
+
+int probe_feature_needs_mib(const ProbeFeature *feature)
+{
+    if (!strcmp(feature->key, "pulka.screen")) return 64;
+    return strcmp(feature->key, "pulka.install") ? 0 : 192;
+}
 
 static void say(char *why, size_t cap, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void say(char *why, size_t cap, const char *fmt, ...)
@@ -151,17 +168,27 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
             return ProbeCan_No;
         }
     }
-    if (read && read->state == ProbeRead_Failed) {
-        if (read->note) say(why, cap, "%s could not read it: %s", trial, read->note);
-        else say(why, cap, "%s could not read it (0x%08X)", trial, (unsigned)read->rc);
+    const int second = also_read(feature);
+    const ProbeRead *also = second >= 0 ? &facts->reads[second] : NULL;
+    const ProbeRead *failed = read && read->state == ProbeRead_Failed ? read : also && also->state == ProbeRead_Failed ? also : NULL;
+    if (failed) {
+        const char *by = failed == read ? trial : FACT_TRIAL[second];
+        if (failed->note) say(why, cap, "%s could not read it: %s", by, failed->note);
+        else say(why, cap, "%s could not read it (0x%08X)", by, (unsigned)failed->rc);
         return ProbeCan_No;
     }
-    if (read && read->state == ProbeRead_Ok && !feature->writes) {
-        say(why, cap, "%s read it", trial);
+    const int needs = probe_feature_needs_mib(feature);
+    if (needs && facts->shown_mib > 0 && facts->shown_mib < needs) {
+        say(why, cap, "needs %d MiB free, %d left with a screen up (%s)", needs, facts->shown_mib, probe_launch_name(facts->launch));
+        return ProbeCan_No;
+    }
+    const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
+    if (proven && !feature->writes) {
+        say(why, cap, feature->read == ProbeFact_Display ? "%s drew it" : "%s read it", trial);
         return ProbeCan_Yes;
     }
     // A reading that was made proves its services open, whether T1 ran or not.
-    if (!read || read->state != ProbeRead_Ok) {
+    if (!proven) {
         for (size_t i = 0; i < PROBE_NEEDS_MAX && feature->needs[i]; i++) {
             const Need need = need_state(feature->needs[i], facts, names, sizeof(names));
             if (need == Need_Unlisted) {
@@ -175,6 +202,7 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
         }
     }
     if (read && read->state == ProbeRead_NotTried) say(why, cap, "%s did not run", trial);
+    else if (also && also->state == ProbeRead_NotTried) say(why, cap, "%s did not run", FACT_TRIAL[second]);
     else if (feature->writes) say(why, cap, "the probe does not try this write");
     else if (is_background(feature)) say(why, cap, "the agent, an Atmosphère module, is not started");
     else say(why, cap, "%s", feature->untried ? feature->untried : "no trial tries it");
@@ -219,6 +247,8 @@ size_t probe_apps_text(char *out, size_t cap, const ProbeFacts *facts)
     probe_platform_line(facts, where, sizeof(where));
     put(out, cap, &len, "platform=%s: %s\n",
         facts->host == ProbeHost_KaiHen ? "kaihen" : facts->host == ProbeHost_Atmosphere ? "atmosphere" : "unknown", where);
+    char memory[PROBE_WHY_MAX];
+    if (probe_memory_line(facts->launch, facts->free_mib, facts->shown_mib, memory, sizeof(memory))) put(out, cap, &len, "memory=%s\n", memory);
     for (int app = 0; app < ProbeProduct_Count; app++) {
         unsigned counts[3];
         probe_apps_count(facts, (ProbeProduct)app, counts);

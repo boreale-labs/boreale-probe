@@ -13,6 +13,8 @@
     "Lights the HOME button of each paired controller for a few seconds. It stops by itself and an off pattern is sent at the end."
 #define ACTS_HOME \
     "Asks the system to ignore the HOME button for three 10 s windows, then gives it back. Not run on a console yet: if the program is killed inside a window, the block may last until a restart."
+#define ACTS_DISPLAY \
+    "Draws a moving test picture with the graphics processor for about 8 s, then gives the screen back. Not run on a console yet: if it freezes, hold POWER to turn the console off. The next start says where it stopped."
 #define ACTS_PLUGIN \
     "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
 #define ACTS_LINK \
@@ -26,6 +28,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T4",  "Play timer: limit, remaining time, state",                       NULL, 1,  false, true,  false, false},
     {"T3",  "Play log: the newest entries",                                   NULL, 1,  false, true,  false, false},
     {"T14", "Installed applications: id, name, flags",                        NULL, 2,  false, true,  false, false},
+    {"T25", "Games' content database and key service (ncm, spl:mig)",        NULL, 1,  false, true,  false, false},
     {"T12", "Cores, priorities, memory, largest block",                       NULL, 1,  false, true,  false, false},
     {"T17", "Which game runs, by every source an NRO can ask",                NULL, 1,  false, true,  false, false},
     {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false},
@@ -34,6 +37,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T27", "Parental controls: every known read, forced",              NULL, 2,  false, false, false, false},
     {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false},
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
+    {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false},

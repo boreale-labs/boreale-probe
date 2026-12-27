@@ -38,6 +38,7 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PK, "pulka.screen",             "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
     {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, ProbeFact_Https, false, NULL},
     {PK, "pulka.lantern",            "Find a server on the network",     {BSD},        ProbeFact_Lantern,   false, NULL},
+    {PK, "pulka.download",           "Download a file to the SD card",   {"fsp-srv"},  ProbeFact_SdFile,    false, NULL},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     ProbeFact_Ncm,       false, NULL},
     {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, NULL},
@@ -83,6 +84,27 @@ void probe_facts_network(ProbeFacts *facts, const ProbeNetResult *r)
     else if (r->mqtt != ProbeMqtt_Ok && r->mqtt != ProbeMqtt_NotTried) mqtt->note = probe_mqtt_name(r->mqtt);
 }
 
+void probe_facts_sd(ProbeFacts *facts, const ProbeSdResult *r)
+{
+    facts->sd_big = r->big;
+    facts->sd_free_mib = (uint32_t)(r->free >> 20);
+    probe_sd_card_line(r, facts->sd_card, sizeof(facts->sd_card));
+    probe_sd_rate_line(r->write_rate, r->write_slow, facts->sd_write, sizeof(facts->sd_write));
+    probe_sd_rate_line(r->read_rate, r->read_slow, facts->sd_read, sizeof(facts->sd_read));
+    probe_sd_pulka_line(r, facts->sd_pulka, sizeof(facts->sd_pulka));
+    ProbeRead *file = &facts->reads[ProbeFact_SdFile];
+    *file = (ProbeRead){ProbeRead_NotTried, 0, NULL};
+    switch (r->outcome) {
+    case ProbeSd_Ok:           file->state = ProbeRead_Ok; break;
+    case ProbeSd_CreateFailed:
+    case ProbeSd_WriteFailed:
+    case ProbeSd_ReadFailed:
+    case ProbeSd_Mismatch:     *file = (ProbeRead){ProbeRead_Failed, r->rc, r->rc ? NULL : probe_sd_outcome_name(r->outcome)}; break;
+    case ProbeSd_NotRun:       break;
+    default:                   file->note = probe_sd_outcome_name(r->outcome); break;
+    }
+}
+
 void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
 {
     if (!out || !cap) return;
@@ -100,7 +122,7 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
     }
 }
 
-static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28"};
+static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29"};
 
 // The second reading a function needs, -1 for none.
 static int also_read(const ProbeFeature *feature)
@@ -206,7 +228,11 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     }
     const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
     if (proven && !feature->writes) {
-        say(why, cap, feature->read == ProbeFact_Display ? "%s drew it" : feature->read >= ProbeFact_Https ? "%s reached it" : "%s read it", trial);
+        if (feature->read == ProbeFact_SdFile)
+            say(why, cap, "%s wrote it and read it back%s", trial,
+                facts->sd_big == ProbeSdBig_No ? "; FAT32: 4 GiB and more in parts" : "");
+        else
+            say(why, cap, feature->read == ProbeFact_Display ? "%s drew it" : feature->read >= ProbeFact_Https ? "%s reached it" : "%s read it", trial);
         return ProbeCan_Yes;
     }
     // The network trial says why it could not tell; that is worth more than a service T1 did not ask.
@@ -279,6 +305,14 @@ size_t probe_apps_text(char *out, size_t cap, const ProbeFacts *facts)
     if (facts->network[0]) put(out, cap, &len, "network=%s\n", facts->network);
     char rate[24];
     if (probe_net_rate(facts->net_kbps, rate, sizeof(rate))) put(out, cap, &len, "speed=%s\n", rate);
+    if (facts->sd_card[0]) {
+        // The free room on its own line: it moves between two runs, and is not compared.
+        put(out, cap, &len, "sdcard=%s\n", facts->sd_card);
+        put(out, cap, &len, "sdfree=%u MiB\n", (unsigned)facts->sd_free_mib);
+    }
+    if (facts->sd_write[0]) put(out, cap, &len, "sdwrite=%s\n", facts->sd_write);
+    if (facts->sd_read[0]) put(out, cap, &len, "sdread=%s\n", facts->sd_read);
+    if (facts->sd_pulka[0]) put(out, cap, &len, "sdpulka=%s\n", facts->sd_pulka);
     for (int app = 0; app < ProbeProduct_Count; app++) {
         unsigned counts[3];
         probe_apps_count(facts, (ProbeProduct)app, counts);

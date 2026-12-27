@@ -56,6 +56,7 @@ typedef struct {
     char          memory[96];     // the apps' "memory=" line: how it was started, what was left
     char          platform[96];   // the apps' "platform=" line: the system, and kaiHEN's plugins
     char          network[128], speed[24];   // T28's lines
+    char          sd_card[64], sd_write[48], sd_read[48];   // T29's
     size_t        trial_count, service_count, app_count;
     ProbeParsedTrial   trials[PROBE_PARSED_TRIALS];
     ProbeParsedService services[PROBE_PARSED_SERVICES];

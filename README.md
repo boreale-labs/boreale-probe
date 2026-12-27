@@ -37,6 +37,7 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 - Which game is running, by every source a homebrew can ask.
 - Whether the graphics library PlayGuard and Pulka draw with starts and keeps the rate, and the memory left from the album or over a game.
 - HTTPS, a Lantern server on the local network, your MQTT broker (nothing published) and a short download rate, only when you tick that trial.
+- Whether the SD card takes a large file, how fast, and whether one over 4 GiB (exFAT or FAT32), only when you tick that trial: the test file is erased.
 - On a Switch 2, what kaiHEN says about itself and its plugins.
 - A direct wireless link between two consoles, with its throughput.
 - A log written line by line, in the format of the Boréale journals, and a short report.
@@ -49,7 +50,7 @@ The log and the report hold no serial number, account name or PIN. [`docs/guide.
 
 ## Known limits
 
-- The screen, the trials T17 to T28 and the update have not been run on a console yet.
+- The screen, the trials T17 to T29 and the update have not been run on a console yet.
 - The answers are those of an NRO, not of a sysmodule or a kaiHEN plugin.
 
 ## Build

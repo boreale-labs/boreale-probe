@@ -16,6 +16,7 @@
 
 #include "probe_display.h"
 #include "probe_nettest.h"
+#include "probe_sd.h"
 #include "probe_text.h"
 
 #ifdef __cplusplus
@@ -34,6 +35,7 @@ typedef enum {
     ProbeFact_Https,          // T28: our site over HTTPS
     ProbeFact_Lantern,        // T28: a server answered on the network
     ProbeFact_Mqtt,           // T28: the broker accepted the connection
+    ProbeFact_SdFile,         // T29: a large file written and read back
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -58,11 +60,19 @@ typedef struct {
     int                 shown_mib;         // the same with a screen up (T26); -1: not read
     char                network[128];      // T28's line; "" not run
     unsigned            net_kbps;          // T28's rate; 0 not measured
+    // T29's lines, each "" when it did not run or did not measure it.
+    ProbeSdBig          sd_big;            // a file of 4 GiB
+    char                sd_card[64];       // size and that answer
+    uint32_t            sd_free_mib;       // before the trial; 0 not read
+    char                sd_write[48], sd_read[48];
+    char                sd_pulka[112];     // what it changes for Pulka's downloads
 } ProbeFacts;
 
 // What T28 found. Only a refused certificate disproves HTTPS: a network that is
 // away, a blocker or a broker that is off say nothing of the console.
 void probe_facts_network(ProbeFacts *facts, const ProbeNetResult *result);
+// What T29 found. A stopped trial or a full card says nothing of the console.
+void probe_facts_sd(ProbeFacts *facts, const ProbeSdResult *result);
 // Nothing measured yet.
 void probe_facts_init(ProbeFacts *facts);
 // "Switch 2 under kaiHEN, 4 plugins running, 1 not started".

@@ -122,6 +122,18 @@ static void parse_app(ProbeParsed *out, const char *line)
         take(out->speed, sizeof(out->speed), line + 6, strlen(line + 6));
         return;
     }
+    if (!strncmp(line, "sdcard=", 7)) {
+        take(out->sd_card, sizeof(out->sd_card), line + 7, strlen(line + 7));
+        return;
+    }
+    if (!strncmp(line, "sdwrite=", 8)) {
+        take(out->sd_write, sizeof(out->sd_write), line + 8, strlen(line + 8));
+        return;
+    }
+    if (!strncmp(line, "sdread=", 7)) {
+        take(out->sd_read, sizeof(out->sd_read), line + 7, strlen(line + 7));
+        return;
+    }
     if (!strncmp(line, "memory=", 7)) {
         take(out->memory, sizeof(out->memory), line + 7, strlen(line + 7));
         return;
@@ -329,6 +341,13 @@ static void console_row(ProbeDiff *d, const char *label, const char *a, const ch
     }
 }
 
+// A rate is never twice the same: only one apart by a third or more says something.
+static void rate_row(ProbeDiff *d, const char *label, const char *a, const char *b)
+{
+    const double one = strtod(a, NULL), two = strtod(b, NULL);
+    if (one > 0 && two > 0 && (one > two * 1.5 || two > one * 1.5)) console_row(d, label, a, b);
+}
+
 static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParsed *b)
 {
     console_row(d, "Console", console_name(a->flavor), console_name(b->flavor));
@@ -340,9 +359,10 @@ static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParse
     if (a->platform[0] && b->platform[0]) console_row(d, "System software", a->platform, b->platform);
     if (a->memory[0] && b->memory[0]) console_row(d, "Memory", a->memory, b->memory);
     if (a->network[0] && b->network[0]) console_row(d, "Network", a->network, b->network);
-    // A rate is never twice the same: only one apart by a third or more says something.
-    const double fast = strtod(a->speed, NULL), slow = strtod(b->speed, NULL);
-    if (fast > 0 && slow > 0 && (fast > slow * 1.5 || slow > fast * 1.5)) console_row(d, "Download rate", a->speed, b->speed);
+    rate_row(d, "Download rate", a->speed, b->speed);
+    if (a->sd_card[0] && b->sd_card[0]) console_row(d, "SD card", a->sd_card, b->sd_card);
+    rate_row(d, "SD card write", a->sd_write, b->sd_write);
+    rate_row(d, "SD card read", a->sd_read, b->sd_read);
     // kaiHEN's own line: absent means the card had no such file.
     // A long line is shown from just before where the two part, so the difference is on screen.
     if (strcmp(a->hen, b->hen) != 0) {

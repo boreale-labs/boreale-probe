@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const READ_KEYS[ProbeFact_Count] = {"parental", "timer", "play-log", "apps", "ncm", "spl", "display", "https", "lantern", "mqtt"};
+static const char *const READ_KEYS[ProbeFact_Count] = {"parental", "timer", "play-log", "apps", "ncm", "spl", "display", "https", "lantern", "mqtt", "sdfile"};
 
 const char *probe_plugin_read_key(ProbeFactId id)
 {

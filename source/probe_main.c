@@ -134,7 +134,7 @@ typedef struct {
     u32         width, height;
 } Display;
 
-typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line } Scene;
+typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line, Scene_Reports, Scene_Compare } Scene;
 
 static Display s_display;
 static Font    s_font;
@@ -149,7 +149,14 @@ static struct {
     size_t      first;   // its first visible line
     size_t      lines;
     float       focus;   // where the list's highlight stands, in rows
+    size_t      cursor_report;
+    int         picked;  // the first report chosen, -1 for none
 } s_view;
+
+// Two reports side by side (probe_compare.h).
+static ProbeList   s_reports;
+static ProbeDiff   s_diff;
+static ProbeListed s_sides[2];   // the two compared, the older first
 
 // The journal screen: a run's log read back from the card.
 #define JOURNAL_BYTES (256u * 1024u)
@@ -230,6 +237,12 @@ static void present(bool finished)
     switch (s_view.scene) {
     case Scene_Text:
         s_view.lines = probe_view_text(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.tab, s_view.text, s_view.first);
+        break;
+    case Scene_Reports:
+        probe_view_reports(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_reports, s_view.cursor_report, s_view.picked);
+        break;
+    case Scene_Compare:
+        s_view.lines = probe_view_compare(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_diff, &s_sides[0], &s_sides[1], s_view.first);
         break;
     case Scene_Apps:
         probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL);
@@ -383,7 +396,7 @@ static size_t state_load(char *step)
 
 // What the console was when the run began, as "key=value" lines: for the head of
 // the report and the log. Everything here is read, nothing is asked of a service.
-static char s_context[480];
+static char s_context[520];
 
 static void build_context(void)
 {
@@ -502,6 +515,10 @@ static void t0_context(void)
         rc = setsysGetFirmwareVersion(&fw);
         if (R_SUCCEEDED(rc)) {
             probe_log(&s_log, "firmware=%s", fw.display_version);
+            // Also in the report's head: hos= there is what the loader said.
+            const size_t used = strlen(s_context);
+            snprintf(s_context + used, sizeof(s_context) - used, "%sfirmware=%s\n", used && s_context[used - 1] != '\n' ? "\n" : "",
+                     fw.display_version);
             // An NRO on the Switch 2 is told 20.0.0 by its loader while set:sys says 23.0.1
             // (seen 2026-12-21), and every service command is gated on that number: the
             // play timer read was skipped as "firmware below 21.0.0". Trust set:sys, like the agent.
@@ -1663,11 +1680,109 @@ static ProbeTab view_about(void)
     return view_scroll(ProbeTab_About, text);
 }
 
+// ---- two reports ----
+
+static char       s_report_file[PROBE_REPORT_FILE_MAX + 1];
+static ProbeParsed s_parsed[2];
+
+static size_t report_read(const char *name)
+{
+    char path[160];
+    snprintf(path, sizeof(path), LOG_DIR "/%.63s", name);
+    return sd_read_text(path, s_report_file, sizeof(s_report_file));
+}
+
+// Every report on the card, the newest first. Files only: no service is asked.
+static void reports_read(void)
+{
+    memset(&s_reports, 0, sizeof(s_reports));
+    if (!s_sd.fs_open) return;
+    FsDir dir;
+    if (R_FAILED(fsFsOpenDirectory(&s_sd.fs, LOG_DIR, FsDirOpenMode_ReadFiles, &dir))) return;
+    for (;;) {
+        static FsDirectoryEntry entries[16];
+        s64 got = 0;
+        if (R_FAILED(fsDirRead(&dir, &got, 16, entries)) || got <= 0) break;
+        for (s64 i = 0; i < got; i++) {
+            if (!probe_list_is_report(entries[i].name)) continue;
+            const size_t len = report_read(entries[i].name);
+            probe_list_add(&s_reports, entries[i].name, s_report_file, len, &s_parsed[0]);
+        }
+    }
+    fsDirClose(&dir);
+    probe_list_sort(&s_reports);
+}
+
+// Both files again, the older on the left. False when one is no longer readable.
+static bool reports_compare(size_t first, size_t second)
+{
+    const size_t pick[2] = {first, second};
+    for (int i = 0; i < 2; i++) {
+        s_sides[i] = s_reports.items[pick[i]];
+        const size_t len = report_read(s_sides[i].name);
+        if (probe_report_parse(&s_parsed[i], s_report_file, len) != ProbeFile_Ok) return false;
+    }
+    int a = probe_parsed_newer(&s_parsed[0], &s_parsed[1]) ? 1 : 0;
+    probe_compare(&s_diff, &s_parsed[a], &s_parsed[!a]);
+    if (a) {
+        const ProbeListed t = s_sides[0];
+        s_sides[0] = s_sides[1];
+        s_sides[1] = t;
+    }
+    return true;
+}
+
+static ProbeTab view_compare(void)
+{
+    reports_read();
+    s_view.cursor_report = 0;
+    s_view.picked = -1;
+    bool shown = false;   // the comparison is on screen
+    for (;;) {
+        s_view.scene = shown ? Scene_Compare : Scene_Reports;
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing) return ProbeTab_Trials;
+        if (k == PKey_L || k == PKey_R) return tab_beside(ProbeTab_Compare, k);
+        if (shown) {
+            if (k == PKey_B) {
+                shown = false;
+                s_view.picked = -1;
+            } else if (k == PKey_Up && s_view.first) s_view.first--;
+            else if (k == PKey_Down && s_view.first + PROBE_VIEW_COMPARE_ROWS < s_view.lines) s_view.first++;
+            continue;
+        }
+        const size_t n = s_reports.count;
+        if (k == PKey_B) {
+            if (s_view.picked < 0) return ProbeTab_Trials;
+            s_view.picked = -1;
+        } else if (k == PKey_X) {
+            reports_read();
+            s_view.cursor_report = 0;
+            s_view.picked = -1;
+        } else if (k == PKey_Up && n) s_view.cursor_report = (s_view.cursor_report + n - 1) % n;
+        else if (k == PKey_Down && n) s_view.cursor_report = (s_view.cursor_report + 1) % n;
+        else if (k == PKey_A && n && s_reports.items[s_view.cursor_report].kind == ProbeFile_Ok) {
+            if (s_view.picked < 0) s_view.picked = (int)s_view.cursor_report;
+            else if ((size_t)s_view.picked == s_view.cursor_report) s_view.picked = -1;
+            else if (reports_compare((size_t)s_view.picked, s_view.cursor_report)) {
+                shown = true;
+                s_view.first = 0;
+            } else {
+                reports_read();
+                s_view.cursor_report = 0;
+                s_view.picked = -1;
+            }
+        }
+    }
+}
+
 // The other tabs, until the person comes back to the trials.
 static void tabs(ProbeTab tab)
 {
     while (tab != ProbeTab_Trials && !s_closing)
-        tab = tab == ProbeTab_Apps ? view_apps() : tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() : view_about();
+        tab = tab == ProbeTab_Apps ? view_apps() : tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() :
+              tab == ProbeTab_Compare ? view_compare() : view_about();
 }
 
 // The highlight glides to the cursor's row.

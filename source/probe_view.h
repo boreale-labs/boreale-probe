@@ -8,6 +8,7 @@
 #include <stddef.h>
 
 #include "probe_apps.h"
+#include "probe_compare.h"
 #include "probe_font.h"
 #include "probe_gfx.h"
 #include "probe_journal.h"
@@ -18,7 +19,7 @@ extern "C" {
 #endif
 
 // The screen's tabs, gone round with L and R as in the apps.
-typedef enum { ProbeTab_Trials, ProbeTab_Apps, ProbeTab_Journal, ProbeTab_Report, ProbeTab_About, ProbeTab_Count } ProbeTab;
+typedef enum { ProbeTab_Trials, ProbeTab_Apps, ProbeTab_Journal, ProbeTab_Report, ProbeTab_Compare, ProbeTab_About, ProbeTab_Count } ProbeTab;
 
 // The rows of the journal's column.
 typedef enum { ProbeColumn_Run, ProbeColumn_Level, ProbeColumn_Module, ProbeColumn_NextError, ProbeColumn_LastLine, ProbeColumn_Count } ProbeColumn;
@@ -44,6 +45,15 @@ void probe_view_journal(Canvas *canvas, Font *font, const char *flavor, const ch
 void probe_view_picker(Canvas *canvas, Font *font, const char *title, const char *const *options, size_t count, size_t cursor);
 // Over the journal: one line, whole.
 void probe_view_line(Canvas *canvas, Font *font, const ProbeJournalLine *line);
+
+// The reports on the card, to choose two of them; `picked`: the first one chosen, -1 for none.
+void probe_view_reports(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeList *list, size_t cursor, int picked);
+// What differs between `a` (the older) and `b`, from display line `first`.
+// Returns the number of lines, section headings included.
+size_t probe_view_compare(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeDiff *diff, const ProbeListed *a,
+                          const ProbeListed *b, size_t first);
+#define PROBE_VIEW_REPORT_ROWS  11
+#define PROBE_VIEW_COMPARE_ROWS 14
 
 // A text tab (the last report, about), from line `first`. Returns
 // the number of lines of the text, so the caller can keep the scroll in range.

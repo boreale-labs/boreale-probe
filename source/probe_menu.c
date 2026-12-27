@@ -486,6 +486,7 @@ size_t probe_report(char *out, size_t cap, const char *flavor, const char *versi
     out[0] = '\0';
     put(&o, "Boreale console probe %s (%s): summary\n", version ? version : "?", flavor ? flavor : "?");
     put(&o, "Detail: the log next to this file (%u lines). Paste both in workbench#1048.\n", log_lines);
+    put(&o, "schema=%u\n", PROBE_REPORT_SCHEMA);
     if (context && context[0]) put(&o, "%s%s", context, context[strlen(context) - 1] == '\n' ? "" : "\n");
     put(&o, "\n");
     put(&o, "%-4s %-5s %-5s %-6s %s\n", "id", "state", "E/W", "ms", "verdict / what it asks");

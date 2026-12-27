@@ -23,9 +23,9 @@ meanwhile). Copy `boreale-probe.nro` (Switch) or `boreale-probe-switch2.nro` (Sw
 loads NROs).
 
 The screen is the apps' Horizon at night: their landscape (aurora, mountains,
-lake, pines) under dark glass panels. Five tabs, gone round with **L** and **R**
+lake, pines) under dark glass panels. Six tabs, gone round with **L** and **R**
 as in the apps: **Trials**, **Apps** (below), **Journal**, **Report** (the last one, and where the
-last run stood) and **About**. During a run it shows the timed log as it comes,
+last run stood), **Compare** (two reports, below) and **About**. During a run it shows the timed log as it comes,
 the trial in progress and a progress bar.
 
 | Key | Trials | While it runs | Finished |
@@ -56,6 +56,36 @@ A service that opens is never enough for `possible`. It is what the console
 lets a program do, not what each app supports: PlayGuard does not support the
 Switch 2 yet. The tab shows the runs made since the probe started; before that,
 the report keeps the last one.
+
+### Comparing two reports
+
+The **Compare** tab lists the reports of `/config/boreale/probe/` (every file
+ending in `.report.txt`), the newest first. **A** chooses one, then a second: the
+screen shows only what differs, the older report as **A** and the newer as **B**.
+It reads the two files and nothing else: no trial runs and no service is asked.
+
+| Shown | What |
+|---|---|
+| For PlayGuard and Pulka | a function that is `possible` on one and `impossible` on the other |
+| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, kaiHEN's description |
+| Services | a service open on one, refused on the other, or refused with another code |
+| Trials | another state (`ok`, `WARN`, `FAIL`) or another verdict |
+| Measured on one side only | a trial, service or function that one report did not measure: not a difference |
+
+Times, durations and line counts are not compared. To compare two consoles, copy
+the report of one into the folder of the other's card. Give the copy its own name
+(`other.report.txt`): the console overwrites its own `probe-<flavor>.report.txt`
+and only keeps its five newest dated ones. A report from an older probe is
+compared on what it has; a file that is not a report, is cut short or comes from
+a newer probe is listed with that reason and cannot be chosen.
+
+| Key | List | Comparison |
+|---|---|---|
+| Up / Down | move | scroll |
+| A | choose (again: unchoose) | |
+| X | read the card again | |
+| B | choose again, or back to the trials | back to the list |
+| L / R | previous / next tab | previous / next tab |
 
 ### The journal
 
@@ -204,8 +234,8 @@ OQ4 of workbench#1190; the probe lived there then): the build is checked by CI, 
 ## The log and the report
 
 `sdmc:/config/boreale/probe/probe-<switch1|switch2>.report.txt` is the short
-summary to paste in workbench#1048: under the title, what the console was when
-the run began (`utc=`, `hos=` with `mode=handheld|docked`, and kaiHEN's own
+summary to paste in workbench#1048: under the title, the report's `schema=1`, what the console was when
+the run began (`utc=`, `hos=` with `mode=handheld|docked`, `firmware=` from `set:sys`, and kaiHEN's own
 `/kaihen/system.json` on one line when the card has it), then one row per trial
 (state, errors/warnings, milliseconds, verdict), when T1 ran a table of the
 services it tried (open, refused with the code, or skipped) with what each is for

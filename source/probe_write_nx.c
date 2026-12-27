@@ -118,13 +118,15 @@ static uint32_t console_write(void *ctx, ProbeWriteId id, const uint8_t *value)
 static const char *console_blocked(void *ctx, ProbeWriteId id)
 {
     (void)ctx;
-    const bool timer = id == ProbeWrite_Alarm || id == ProbeWrite_Counter || id == ProbeWrite_Timer;
-    if (!timer && id != ProbeWrite_Unlock) return NULL;
+    // The rating body and the clock restrict nothing.
+    if (id == ProbeWrite_Rating || id == ProbeWrite_Clock) return NULL;
     Result rc = 0;
     u32 pin = 0;
-    const Result pin_rc = pctl_get(1206, &pin, sizeof(pin));
+    // Nothing that restricts is written without a PIN to lift it with.
+    if (R_FAILED(pctl_get(1206, &pin, sizeof(pin))) || !pin) return "no PIN is set";
+    const bool timer = id == ProbeWrite_Alarm || id == ProbeWrite_Counter || id == ProbeWrite_Timer;
+    if (!timer && id != ProbeWrite_Unlock) return NULL;
     if (id == ProbeWrite_Unlock) {
-        if (R_FAILED(pin_rc) || !pin) return "no PIN is set";
         if (flag(1006, &rc) || R_FAILED(rc)) return "already unlocked, or unreadable";
         return NULL;
     }
@@ -134,7 +136,6 @@ static const char *console_blocked(void *ctx, ProbeWriteId id)
     if (id == ProbeWrite_Counter && (enabled || unlocked)) return "the timer counts or is unlocked: left alone";
     if ((enabled || restricted) && !unlocked) return "the timer counts: unlock it first";
     if (id == ProbeWrite_Timer) {
-        if (R_SUCCEEDED(pin_rc) && !pin) return "no PIN is set";
         u16 block[PT_U16_COUNT] = {0};
         if (R_SUCCEEDED(pctl_get(145601, block, sizeof(block))) && !pt_plausible(block))
             return "a block this version does not know";

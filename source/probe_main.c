@@ -1155,7 +1155,7 @@ static void t40_write_pin_direct(void)
     probe_pin_console(&ops);
     const ProbeWriteResult r = probe_pin_run(&ops);
     probe_facts_pin(&s_facts, &r);
-    result(r.outcome == ProbeWritten_NotBack || r.outcome == ProbeWritten_Fell ? "pin %s: your PIN may be " PROBE_TEST_PIN : "pin %s",
+    result(r.outcome == ProbeWritten_NotBack || r.outcome == ProbeWritten_Fell ? "pin %s: try " PROBE_TEST_PIN ", else T39" : "pin %s",
            probe_written_name(r.outcome));
     t_end("T40");
 }
@@ -2860,7 +2860,7 @@ int main(int argc, char **argv)
     }
     // Said over everything else: whoever does not know it is locked out.
     if (fell == probe_test_index("T40"))
-        notice = "The last run stopped while setting the PIN. Your PIN may be " PROBE_TEST_PIN ": try it, then set yours again.";
+        notice = "The last run stopped while setting the PIN. Try PIN " PROBE_TEST_PIN "; if refused, T39 removes parental controls.";
     char state[16];
     sd_read_text(STATE_PATH, state, sizeof(state));
     const bool want_screen = probe_ui_wanted(s_conf.ui, state[0] ? state : NULL, PROBE_SCREEN_PROVEN);

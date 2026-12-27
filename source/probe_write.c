@@ -287,7 +287,9 @@ ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, 
         put_u32(custom, LEVEL_CUSTOM);
         if (backup->pending >> ProbeWrite_Level & 1u) memcpy(level, backup->value[ProbeWrite_Level], 4);
         else r.rc = ops->read(ops->ctx, ProbeWrite_Level, level);
-        if (r.rc) r.outcome = ProbeWritten_Unread;
+        r.note = ops->blocked(ops->ctx, ProbeWrite_Custom);
+        if (r.note) r.outcome = ProbeWritten_Blocked;
+        else if (r.rc) r.outcome = ProbeWritten_Unread;
         else if (!may(ops, ProbeWrite_Level) || !may(ops, id)) r.outcome = ProbeWritten_Fell;
         else if (get_u32(level) == LEVEL_CUSTOM) r = one(ops, backup, id, weekday);
         else if (!keep(ops, backup, ProbeWrite_Level, level)) r.outcome = ProbeWritten_NotSaved;
@@ -351,7 +353,7 @@ ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, con
     ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
     bool there = false;
     if (!backup) r.outcome = ProbeWritten_NotSaved;
-    else if (backup->pending) {
+    else if (which != ProbeFinal_Delete && backup->pending) {
         r.outcome = ProbeWritten_Blocked;
         r.note = "a value is still to be put back: tick its write trial first";
     } else if (!ops->may_run(ops->ctx, PROBE_FINALS[which].key)) r.outcome = ProbeWritten_Fell;
@@ -403,6 +405,15 @@ static uint32_t pin_set(const ProbePinOps *ops, const char *pin, const char *wha
     return rc;
 }
 
+#define PIN_LOST "pin: yours was NOT put back: try " PROBE_TEST_PIN "; if refused, T39 removes parental controls without it"
+
+// A PIN as the system's screen makes them: 4 to 8 digits.
+static bool pin_usable(const char *pin)
+{
+    const size_t n = strspn(pin, "0123456789");
+    return n >= 4 && n <= 8 && !pin[n];
+}
+
 ProbeWriteResult probe_pin_run(const ProbePinOps *ops)
 {
     ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
@@ -410,23 +421,25 @@ ProbeWriteResult probe_pin_run(const ProbePinOps *ops)
     bool kept = false;
     if (!ops->may_run(ops->ctx, "pin.direct")) r.outcome = ProbeWritten_Fell;
     else if ((r.rc = ops->get(ops->ctx, old)) != 0) r.outcome = ProbeWritten_Unread;
-    else if (old[0] && ((r.rc = pin_set(ops, old, "yours written back", &kept)) != 0 || !kept))
+    else if (!old[0]) {   // never create a PIN where there is none
+        r.outcome = ProbeWritten_Blocked;
+        r.note = "no PIN is set: none is created";
+    } else if (!pin_usable(old)) r.outcome = ProbeWritten_Unread;
+    else if ((r.rc = pin_set(ops, old, "yours written back", &kept)) != 0 || !kept) {
         // The value in place first: a console that refuses it is not changed.
-        r.outcome = r.rc ? ProbeWritten_Refused : ProbeWritten_Ignored;
-    else {
+        // One that no longer reads as before was changed by it.
+        r.outcome = !kept ? ProbeWritten_NotBack : ProbeWritten_Refused;
+        if (!kept) ops->log(ops->ctx, true, PIN_LOST);
+    } else {
         // Said before it is done: the log is what is left if the console stops here.
         ops->log(ops->ctx, true, "pin: setting " PROBE_TEST_PIN " now. If the run stops here, your PIN is " PROBE_TEST_PIN);
         r.rc = pin_set(ops, PROBE_TEST_PIN, "the test PIN " PROBE_TEST_PIN, &kept);
         r.outcome = r.rc ? ProbeWritten_Refused : kept ? ProbeWritten_Proven : ProbeWritten_Ignored;
-        if (!old[0]) {
-            if (kept) ops->log(ops->ctx, true, "pin: none was set before: " PROBE_TEST_PIN " stays");
-        } else {
-            bool back = false;
-            for (int tries = 0; tries < 2 && !back; tries++) pin_set(ops, old, "yours put back", &back);
-            if (!back) {
-                r.outcome = ProbeWritten_NotBack;
-                ops->log(ops->ctx, true, "pin: yours was NOT put back: try " PROBE_TEST_PIN ", then set it again");
-            }
+        bool back = false;
+        for (int tries = 0; tries < 2 && !back; tries++) pin_set(ops, old, "yours put back", &back);
+        if (!back) {
+            r.outcome = ProbeWritten_NotBack;
+            ops->log(ops->ctx, true, PIN_LOST);
         }
     }
     volatile char *wipe = old;

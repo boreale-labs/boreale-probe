@@ -378,11 +378,16 @@ time the first time.
 | T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
 | T40 | The PIN set to 0000 without that screen, read back, then yours put back | 1203, 1208 |
 
+**Never locked out.** A console may have no PIN and no parental controls: then
+no PIN is created (T40) and nothing that restricts is written (VR, level, custom
+settings, play timer, unlock): the line says `blocked`. Only T37 can set one,
+and only if you type it.
+
 T40 keeps the PIN read before in memory only, to put it back: it is never
 written to the card, logged or shown. 1203's input is not documented (PlayGuard
-saw it refused on a Switch 1): the PIN is sent as 1201 takes it. If the run stops
-half way, the PIN is 0000: the next start says so on screen. With no PIN before,
-0000 stays.
+saw it refused on a Switch 1): the PIN is sent as 1201 takes it, and first
+yours, unchanged. If yours cannot be put back, or the run stops half way, try
+0000; if it is refused, T39 removes parental controls without any PIN.
 
 For T31 to T36, in this order:
 

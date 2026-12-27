@@ -119,8 +119,10 @@ static void finals(void)
     r = probe_final_run(&ops, ProbeFinal_Delete, NULL);   // no backup, nothing sent
     CHECK(r.outcome == ProbeWritten_NotSaved && !f.acts);
     b.pending = 1u << ProbeWrite_Level;
-    r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    r = probe_final_run(&ops, ProbeFinal_Unpair, &b);
     CHECK(r.outcome == ProbeWritten_Blocked && !f.acts);
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);   // the way out stays open
+    CHECK(r.outcome == ProbeWritten_Proven && f.acts == 1);
 }
 
 typedef struct {
@@ -166,9 +168,12 @@ static void pins(void)
     p = (Pin){.pin = "4721", .old = "4721", .lose_old = true};
     r = probe_pin_run(&ops);
     CHECK(r.outcome == ProbeWritten_NotBack && !strcmp(p.pin, PROBE_TEST_PIN));
-    p = (Pin){0};   // none before: the test PIN stays
+    p = (Pin){0};   // none before: none is created
     r = probe_pin_run(&ops);
-    CHECK(r.outcome == ProbeWritten_Proven && p.sets == 1 && !strcmp(p.pin, PROBE_TEST_PIN));
+    CHECK(r.outcome == ProbeWritten_Blocked && !p.sets && !p.pin[0]);
+    p = (Pin){.pin = "ab", .old = "ab"};   // not a PIN as known: not written over
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Unread && !p.sets);
 }
 
 int main(void)

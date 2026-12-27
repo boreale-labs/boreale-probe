@@ -82,7 +82,7 @@ It reads the two files and nothing else: no trial runs and no service is asked.
 | Shown | What |
 |---|---|
 | For PlayGuard and Pulka | a function that is `possible` on one and `impossible` on the other |
-| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, kaiHEN's description |
+| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, the system software (Atmosphère, or kaiHEN and its plugins), kaiHEN's description |
 | Services | a service open on one, refused on the other, or refused with another code |
 | Trials | another state (`ok`, `WARN`, `FAIL`) or another verdict |
 | Measured on one side only | a trial, service or function that one report did not measure: not a difference |

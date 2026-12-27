@@ -906,7 +906,8 @@ static size_t make_report(char *out, size_t cap, const char *flavor, const char 
     static char table[3000], text[PROBE_APPS_TEXT_MAX];
     probe_services_table(table, sizeof(table), services, PROBE_SERVICE_COUNT);
     ProbeFacts facts;
-    memset(&facts, 0, sizeof(facts));
+    probe_facts_init(&facts);
+    facts.host     = !strcmp(flavor, "switch2") ? ProbeHost_KaiHen : ProbeHost_Atmosphere;
     facts.services = services;
     facts.count    = PROBE_SERVICE_COUNT;
     facts.reads[ProbeFact_PlayLog] = (ProbeRead){pdm_rc ? ProbeRead_Failed : ProbeRead_Ok, pdm_rc, NULL};
@@ -944,6 +945,9 @@ static void test_compare(void)
     CHECK(row_of(&d, "Console") && !strcmp(row_of(&d, "Console")->a, "Switch 1") && !strcmp(row_of(&d, "Console")->b, "Switch 2"));
     CHECK(row_of(&d, "Firmware") && !strcmp(row_of(&d, "Firmware")->b, "23.0.1"));
     CHECK(!row_of(&d, "Mode") && !row_of(&d, "System version"));
+    // Where each run was, from the head of the apps' list.
+    const ProbeDiffRow *host = row_of(&d, "System software");
+    CHECK(host && host->section == ProbeSection_Console && strstr(host->a, "Atmosphère") && strstr(host->b, "kaiHEN"));
     const ProbeDiffRow *r = row_of(&d, "pdm:qry");
     CHECK(r && r->section == ProbeSection_Services && !strcmp(r->a, "open") && !strncmp(r->b, "refused 0x00001015", 18));
     r = row_of(&d, "PlayGuard · Show the play time per game");

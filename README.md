@@ -36,19 +36,20 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 - The read commands of the parental controls and the play log, as result codes and bytes.
 - Which game is running, by every source a homebrew can ask.
 - Whether the graphics library PlayGuard and Pulka draw with starts and keeps the rate, and the memory left from the album or over a game.
+- HTTPS, a Lantern server on the local network, your MQTT broker (nothing published) and a short download rate, only when you tick that trial.
 - On a Switch 2, what kaiHEN says about itself and its plugins.
 - A direct wireless link between two consoles, with its throughput.
 - A log written line by line, in the format of the Boréale journals, and a short report.
 - On the console: a journal like the apps', with its five levels and a filter by trial, and the last report.
 - For PlayGuard and Pulka, function by function: what this console would let them do (possible, impossible or not measured, with the reason), on the screen and in the report.
 - A trial that froze or closed the program is left out at the next start.
-- Updates itself from the About tab, after checking the download. Offline by default: the Internet is used only when you ask, or once a day if you turn that on.
+- Updates itself from the About tab, after checking the download. Offline by default: the Internet is used only when you ask (an update or the network trial), or once a day if you turn the update check on.
 
 The log and the report hold no serial number, account name or PIN. [`docs/guide.md`](docs/guide.md) lists every trial and what to send back.
 
 ## Known limits
 
-- The screen, the trials T17 to T26 and the update have not been run on a console yet.
+- The screen, the trials T17 to T28 and the update have not been run on a console yet.
 - The answers are those of an NRO, not of a sysmodule or a kaiHEN plugin.
 
 ## Build

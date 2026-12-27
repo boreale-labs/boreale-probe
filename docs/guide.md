@@ -49,7 +49,7 @@ it reads what the trials found.
 
 | Verdict | When |
 |---|---|
-| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26) |
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28) |
 | `impossible` | every service that leads to it was refused (T1), the trial that reads it failed, or less memory is left with a screen up than the function is known to need |
 | `not measured` | the trial did not run or was skipped, T1 does not try the service, or it is a write: the probe makes none |
 
@@ -229,6 +229,35 @@ the trial ends and the next one starts.
 | T14 | The first installed applications: id, NACP name and flags | `ns:am2`, `nsGetApplicationControlData` |
 | T25 | What installing and checking games needs: the content storage and database of the built-in memory and the SD card (free room, number of records, 16 bytes of one content), and a key derived from zeros through `spl:mig`. Nothing is written; no id, byte or key is logged | `ncm*`, `splCryptoGenerateAesKek` |
 | T26 (`acts`) | Can Aurore, so PlayGuard and Pulka, show its screen: device, two framebuffers at the screen's size, swapchain, two shaders, 240 moving squares for 8 s, then everything given back. Frames a second, late frames and the memory left | deko3d (Switch), drako3d (Switch 2) |
+| T28 (network) | Can the console do what the apps need on the network: HTTPS with the certificate and name checked, a Lantern server found on the local network, a connection to the MQTT broker of `link.conf`, and a short download rate | libcurl, UDP 47115, `ssl`, `nifm` |
+
+### Running T28 (network)
+
+T28 is never ticked by default: tick it (A asks first) and run. About 30 seconds;
+**B** stops it, and every step has its own time limit. On each console it does:
+
+1. **HTTPS**: fetches `https://boreale.dev/`, our site, checking the certificate
+   and the name as the apps do, then downloads one of its pictures again and again
+   for about five seconds (8 MiB at most) for a rate. No redirect is followed, and
+   no console id, account or parameter is sent. It is the only Internet address the
+   trial contacts, and no Nintendo server is one.
+2. **Lantern**: sends the discovery question on your local network and counts the
+   servers that answer.
+3. **Broker**: if `/config/boreale/link.conf` has a broker the apps would use,
+   connects with its settings and disconnects at once. It publishes nothing,
+   subscribes to nothing, sets no last will, and takes a random client id, so the
+   agent keeps its place. If your broker is on the Internet, this contacts it too.
+
+The report says, for example, `network=HTTPS ok; Lantern: 1 server; broker: ok
+(MQTT 5.0, TLS)` and `speed=12.4 Mbit/s`. It holds no address, network name, MAC
+address, server name or credential, and neither does the log.
+
+A network that is away says nothing of the console: the function reads
+`not measured` with the reason. Only a refused certificate reads `impossible`
+(check the console's clock first). Where a DNS blocker answers for our site, the
+trial says so and stops the HTTPS step there. Where Nintendo's servers are
+blocked, the console may say it has no Internet while our site answers: the
+report notes it, and it is not a failure. Not run on a console yet.
 
 ### T27: the forced reads
 
@@ -347,8 +376,8 @@ OQ4 of workbench#1190; the probe lived there then): the build is checked by CI, 
 
 ## Updates
 
-The probe works offline. It goes to the Internet only when you ask it to, or
-once a day after you turned that on.
+The probe works offline. It goes to the Internet only when you ask it to (an
+update, or the T28 trial you ticked), or once a day after you turned that on.
 
 On the **About** tab, **A** opens the updates:
 

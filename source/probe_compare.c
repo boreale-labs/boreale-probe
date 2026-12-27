@@ -114,6 +114,14 @@ static void parse_app(ProbeParsed *out, const char *line)
         if (where) take(out->platform, sizeof(out->platform), where + 2, strlen(where + 2));
         return;
     }
+    if (!strncmp(line, "network=", 8)) {
+        take(out->network, sizeof(out->network), line + 8, strlen(line + 8));
+        return;
+    }
+    if (!strncmp(line, "speed=", 6)) {
+        take(out->speed, sizeof(out->speed), line + 6, strlen(line + 6));
+        return;
+    }
     if (!strncmp(line, "memory=", 7)) {
         take(out->memory, sizeof(out->memory), line + 7, strlen(line + 7));
         return;
@@ -331,6 +339,10 @@ static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParse
     // Reports from before the line have nothing to set beside it.
     if (a->platform[0] && b->platform[0]) console_row(d, "System software", a->platform, b->platform);
     if (a->memory[0] && b->memory[0]) console_row(d, "Memory", a->memory, b->memory);
+    if (a->network[0] && b->network[0]) console_row(d, "Network", a->network, b->network);
+    // A rate is never twice the same: only one apart by a third or more says something.
+    const double fast = strtod(a->speed, NULL), slow = strtod(b->speed, NULL);
+    if (fast > 0 && slow > 0 && (fast > slow * 1.5 || slow > fast * 1.5)) console_row(d, "Download rate", a->speed, b->speed);
     // kaiHEN's own line: absent means the card had no such file.
     // A long line is shown from just before where the two part, so the difference is on screen.
     if (strcmp(a->hen, b->hen) != 0) {

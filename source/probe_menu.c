@@ -15,6 +15,8 @@
     "Asks the system to ignore the HOME button for three 10 s windows, then gives it back. Not run on a console yet: if the program is killed inside a window, the block may last until a restart."
 #define ACTS_DISPLAY \
     "Draws a moving test picture with the graphics processor for about 8 s, then gives the screen back. Not run on a console yet: if it freezes, hold POWER to turn the console off. The next start says where it stopped."
+#define ACTS_NET \
+    "Uses the Internet: it fetches from boreale.dev, our site, with no console id and no account. No Nintendo server. On your network it looks for a Lantern server and, if your apps have a broker set, signs in and publishes nothing. B stops it."
 #define ACTS_PLUGIN \
     "Starts the plugin you copied to /kaihen/plugins/boreale-probe. It only reads. If it crashes, restart the console; delete that folder to remove it."
 #define ACTS_LINK \
@@ -38,6 +40,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false},
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false},
     {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false},
+    {"T28", "Network: HTTPS, a Lantern server, your MQTT broker",            ACTS_NET,  30, false, false, false, false},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true},
     {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false},
@@ -55,6 +58,11 @@ size_t probe_test_index(const char *id)
 bool probe_test_acts(size_t index)
 {
     return index < PROBE_TEST_COUNT && PROBE_TESTS[index].warning != NULL;
+}
+
+bool probe_test_network(size_t index)
+{
+    return index < PROBE_TEST_COUNT && !strcmp(PROBE_TESTS[index].id, "T28");
 }
 
 bool probe_test_applies(size_t index, ProbeHost host)

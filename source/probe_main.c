@@ -89,6 +89,7 @@ static ProbeRun s_run;
 static ProbeConf s_conf;
 static ProbeFacts s_facts;      // what the trials of the last run measured
 static bool       s_have_run;   // a run ended since the program started
+static ProbeHost  s_host;       // Atmosphère or kaiHEN: set at start, decides what is offered
 
 // A reading a trial made, for what the apps could do (probe_apps.h).
 static void fact(ProbeFactId id, bool ok, u32 rc, const char *note)
@@ -260,7 +261,7 @@ static void present(bool finished)
         break;
     case Scene_Menu:
     case Scene_Confirm:
-        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.mask, s_state.crashed, s_view.cursor, s_view.focus, s_view.notice);
+        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_host, s_view.mask, s_state.crashed, s_view.cursor, s_view.focus, s_view.notice);
         if (s_view.scene == Scene_Confirm) probe_view_confirm(&canvas, &s_font, s_view.cursor);
         break;
     default:
@@ -395,6 +396,23 @@ static size_t state_load(char *step)
     return fell;
 }
 
+// Atmosphère or kaiHEN, by boreale-kit's rule. The Switch 2 build only runs
+// under kaiHEN; the /kaihen folder tells a Switch 1 build run there.
+static ProbeHost probe_host(void)
+{
+#ifdef __SWITCH2__
+    const bool marker = true;
+#else
+    const bool marker = strcmp(entry_kind("/kaihen"), "dir") == 0;
+#endif
+    const SysPlatformFacts f = {.is_atmosphere = hosversionIsAtmosphere(), .kaihen_marker = marker};
+    switch (sys_platform_classify(&f)) {
+    case SysPlatform_Atmosphere: return ProbeHost_Atmosphere;
+    case SysPlatform_KaiHen:     return ProbeHost_KaiHen;
+    default:                     return ProbeHost_Unknown;
+    }
+}
+
 // What the console was when the run began, as "key=value" lines: for the head of
 // the report and the log. Everything here is read, nothing is asked of a service.
 static char s_context[520];
@@ -411,7 +429,7 @@ static void build_context(void)
     // kaiHEN's own description of the build, when the card has it (the file's format is
     // not ours: it is shown as it is, on one line).
     char json[200];
-    const size_t got = sd_read_text("/kaihen/system.json", json, sizeof(json));
+    const size_t got = s_host == ProbeHost_KaiHen ? sd_read_text("/kaihen/system.json", json, sizeof(json)) : 0;
     if (got) {
         for (size_t i = 0; i < got; i++)
             if (json[i] == '\n' || json[i] == '\r' || json[i] == '\t') json[i] = ' ';
@@ -507,8 +525,9 @@ static void t0_context(void)
     probe_log(&s_log, "build: libnx");
 #endif
     const u32 hos = hosversionGet();
-    probe_log(&s_log, "hos=%u.%u.%u atmosphere=%d", (unsigned)HOSVER_MAJOR(hos), (unsigned)HOSVER_MINOR(hos),
-              (unsigned)HOSVER_MICRO(hos), hosversionIsAtmosphere() ? 1 : 0);
+    probe_log(&s_log, "hos=%u.%u.%u host=%s", (unsigned)HOSVER_MAJOR(hos), (unsigned)HOSVER_MINOR(hos),
+              (unsigned)HOSVER_MICRO(hos),
+              s_host == ProbeHost_KaiHen ? "kaihen" : s_host == ProbeHost_Atmosphere ? "atmosphere" : "unknown");
 
     Result rc = setsysInitialize();
     if (R_SUCCEEDED(rc)) {
@@ -547,9 +566,12 @@ static void t0_context(void)
         p += len + (end ? 1 : 0);
     }
     probe_log(&s_log, "tick_freq=%llu", (unsigned long long)armGetSystemTickFreq());
-    probe_log(&s_log, "sd: /atmosphere=%s /kaihen=%s /kaihen/plugins=%s /switch=%s /bootloader=%s",
-              entry_kind("/atmosphere"), entry_kind("/kaihen"), entry_kind("/kaihen/plugins"),
-              entry_kind("/switch"), entry_kind("/bootloader"));
+    if (s_host == ProbeHost_KaiHen)
+        probe_log(&s_log, "sd: /kaihen=%s /kaihen/plugins=%s /switch=%s", entry_kind("/kaihen"), entry_kind("/kaihen/plugins"),
+                  entry_kind("/switch"));
+    else
+        probe_log(&s_log, "sd: /atmosphere=%s /switch=%s /bootloader=%s", entry_kind("/atmosphere"), entry_kind("/switch"),
+                  entry_kind("/bootloader"));
 
     // T11: how the program was started. A Switch 1 NRO run from a Switch 1 title shows
     // here that it has its own loader environment and process.
@@ -597,13 +619,15 @@ static void t0_context(void)
 
 // T1: which services a session opens on. Opened and closed, nothing sent.
 static ProbeService s_services[64];
+static size_t       s_service_count;
 
 static void t1_services(void)
 {
     t_begin("T1", "services (open, close)");
-    const size_t n = PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64;
-    for (size_t i = 0; i < n; i++) {
-        ProbeService *s = &s_services[i];
+    size_t n = 0;
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT && n < 64; i++) {
+        if (!probe_service_applies(PROBE_SERVICE_NAMES[i], s_host)) continue;
+        ProbeService *s = &s_services[n++];
         s->name  = PROBE_SERVICE_NAMES[i];
         s->tried = false;   // a service skipped this run is not the answer of the one before
         s->rc    = 0;
@@ -622,6 +646,7 @@ static void t1_services(void)
         const char *hint = probe_sm_hint(s->rc);
         probe_log(&s_log, "T1 %-9s rc=%s%s%s", s->name, RC(s->rc), hint ? " " : "", hint ? hint : "");
     }
+    s_service_count = n;
     ProbeVerdict v;
     probe_verdict(s_services, n, &v);
     probe_log(&s_log, "T1 verdict=%s opened=%u refused=%u pctl=%d pdm=%d ns=%d", probe_verdict_name(v.kind), v.opened,
@@ -840,7 +865,8 @@ static void t13_applet(void)
 static void t17_running_application(void)
 {
     t_begin("T17", "running application: pm:dmnt, pm:info, ro:dmnt, pdm:qry");
-    probe_logl(&s_log, ProbeLevel_Debug, "T17 pluginRunningApplication() is a plugin-runtime call: not linked here, measured by the plugin lot (K6a)");
+    if (s_host == ProbeHost_KaiHen)
+        probe_logl(&s_log, ProbeLevel_Debug, "T17 pluginRunningApplication() is a plugin-runtime call: not linked here, measured by the plugin lot (K6a)");
 
     u64 pid = 0, pm_program = 0;
     Result pm_rc = pmdmntInitialize();
@@ -913,8 +939,9 @@ static void t17_running_application(void)
 
     const ProbeAppAgreement a = probe_app_agreement((u32)pm_rc, pm_program, pdm_program, false, 0);
     probe_logl(&s_log, a == ProbeApp_Differ ? ProbeLevel_Warning : ProbeLevel_Info,
-               "T17 verdict=%s pm=%016llX pdm=%016llX (kaiHEN's plugin call: not measured here)", probe_app_agreement_name(a),
-               (unsigned long long)pm_program, (unsigned long long)pdm_program);
+               "T17 verdict=%s pm=%016llX pdm=%016llX%s", probe_app_agreement_name(a),
+               (unsigned long long)pm_program, (unsigned long long)pdm_program,
+               s_host == ProbeHost_KaiHen ? " (kaiHEN's plugin call: not measured here)" : "");
     result("%s", probe_app_agreement_name(a));
     if (a == ProbeApp_OnlyOne || a == ProbeApp_NoneSeen)
         probe_logl(&s_log, ProbeLevel_Debug, "T17 read: run it again with a game suspended behind the probe if no game was open");
@@ -1361,34 +1388,19 @@ static const TestFn TEST_FNS[] = {
     t13_applet,
 };
 
-// Atmosphère or kaiHEN, by boreale-kit's rule. The Switch 2 build only runs
-// under kaiHEN; the /kaihen folder tells a Switch 1 build run there.
-static ProbeHost probe_host(void)
-{
-#ifdef __SWITCH2__
-    const bool marker = true;
-#else
-    const bool marker = strcmp(entry_kind("/kaihen"), "dir") == 0;
-#endif
-    const SysPlatformFacts f = {.is_atmosphere = hosversionIsAtmosphere(), .kaihen_marker = marker};
-    switch (sys_platform_classify(&f)) {
-    case SysPlatform_Atmosphere: return ProbeHost_Atmosphere;
-    case SysPlatform_KaiHen:     return ProbeHost_KaiHen;
-    default:                     return ProbeHost_Unknown;
-    }
-}
-
 static void run_selected(ProbeMask mask)
 {
     sd_log_open();
     s_t0 = armGetSystemTick();   // the run's clock starts with the run, not with the screen
     day_start();
     probe_log_init(&s_log, sd_write, &s_sd, day_ms);
+    mask = probe_mask_for(mask, s_host);
     probe_run_init(&s_run, mask);
+    s_run.host = s_host;
     probe_facts_init(&s_facts);
     s_have_run = false;
     build_context();
-    s_facts.host = probe_host();
+    s_facts.host = s_host;
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");
@@ -1437,10 +1449,10 @@ static void run_selected(ProbeMask mask)
     static char svc[3000];
     svc[0] = '\0';
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off)
-        probe_services_table(svc, sizeof(svc), s_services, PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64);
+        probe_services_table(svc, sizeof(svc), s_services, s_service_count);
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off) {
         s_facts.services = s_services;
-        s_facts.count    = PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64;
+        s_facts.count    = s_service_count;
     }
     s_have_run = true;
     static char apps[PROBE_APPS_TEXT_MAX];
@@ -1823,7 +1835,7 @@ static void glide(void)
 // The list. Returns the mask to run, or 0 to leave.
 static ProbeMask menu(const char *notice, ProbeMask start)
 {
-    s_view.mask   = start;
+    s_view.mask   = probe_mask_for(start, s_host);
     s_view.cursor = 0;
     s_view.focus  = 0.0f;
     s_view.notice = notice;
@@ -1832,10 +1844,22 @@ static ProbeMask menu(const char *notice, ProbeMask start)
         present(false);
         const PKey k = wait_key();
         switch (k) {
-        case PKey_Up:   s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1; glide(); break;
-        case PKey_Down: s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0; glide(); break;
-        case PKey_X:    s_view.mask = probe_mask_defaults(); break;
-        case PKey_Y:    s_view.mask = (s_view.mask & probe_mask_reads()) == probe_mask_reads() ? probe_mask_defaults() : probe_mask_reads(); break;
+        case PKey_Up:
+            do s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1;
+            while (!probe_test_applies(s_view.cursor, s_host));
+            glide();
+            break;
+        case PKey_Down:
+            do s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0;
+            while (!probe_test_applies(s_view.cursor, s_host));
+            glide();
+            break;
+        case PKey_X:    s_view.mask = probe_mask_for(probe_mask_defaults(), s_host); break;
+        case PKey_Y: {
+            const ProbeMask reads = probe_mask_for(probe_mask_reads(), s_host);
+            s_view.mask = (s_view.mask & reads) == reads ? probe_mask_for(probe_mask_defaults(), s_host) : reads;
+            break;
+        }
         case PKey_A:
             if (probe_test_acts(s_view.cursor) && !probe_mask_has(s_view.mask, s_view.cursor)) {
                 s_view.scene = Scene_Confirm;   // a trial that acts is ticked only after this
@@ -1874,6 +1898,7 @@ int main(void)
         const size_t n = sd_read_text(CONF_PATH, text, sizeof(text));
         probe_conf_parse(&s_conf, n ? text : NULL, n);
     }
+    s_host = probe_host();
     // A run that did not come back: blame it, and start from what it had left.
     char fell_step[PROBE_STEP_MAX];
     const size_t fell = state_load(fell_step);

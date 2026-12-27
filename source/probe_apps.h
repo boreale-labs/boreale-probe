@@ -37,10 +37,6 @@ typedef struct {
     const char    *note;   // NULL, or why it failed without a code
 } ProbeRead;
 
-// What the console runs: Atmosphère and its modules (Switch 1), or kaiHEN and
-// its plugins (Switch 2). boreale-kit's sys_platform tells them apart.
-typedef enum { ProbeHost_Unknown = 0, ProbeHost_Atmosphere, ProbeHost_KaiHen } ProbeHost;
-
 typedef struct {
     const ProbeService *services;   // T1's answers; NULL when T1 did not run
     size_t              count;

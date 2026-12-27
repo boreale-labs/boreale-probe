@@ -62,6 +62,11 @@ The list starts with where the run was: **Switch 1 under Atmosphère**, or
   may: on Switch 2 the line stays `not measured`.
 - kaiHEN does not survive a restart: start it again before a run.
 
+Each console is only offered what it has. Under Atmosphère the list has no
+T18 nor T19 (both are about kaiHEN), T1 does not try `ldr:ro` (kaiHEN's
+session hides behind it), and nothing is read under `/kaihen`. Under kaiHEN
+nothing looks for Atmosphère.
+
 A service that opens is never enough for `possible`. It is what the console
 lets a program do, not what each app supports: PlayGuard does not support the
 Switch 2 yet. The tab shows the runs made since the probe started; before that,

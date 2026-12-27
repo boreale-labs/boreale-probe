@@ -521,15 +521,19 @@ static void test_view(void)
         const char *sfx = pass ? "-1080" : "";
         char name[64];
 
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
         CHECK(px[0] != 0 && px[(h / 2) * w + w / 2] != 0);   // the page is painted
         const unsigned long menu_hash = hash_canvas(&c);
         snprintf(name, sizeof(name), "menu%s", sfx);
         save_ppm(&c, name);
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), (float)probe_test_index("T1"), NULL);
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), (float)probe_test_index("T1"), NULL);
         CHECK(hash_canvas(&c) != menu_hash);   // the cursor and the warning moved
 
         const unsigned long before = hash_canvas(&c);
+        // Under Atmosphère the list is shorter.
+        probe_view_menu(&c, &font, "switch", "1.2.3", ProbeHost_Atmosphere, probe_mask_defaults(), 0, probe_test_index("T20"), (float)probe_test_index("T20"), NULL);
+        snprintf(name, sizeof(name), "menu-sw1%s", sfx);
+        save_ppm(&c, name);
         probe_view_confirm(&c, &font, probe_test_index("T22"));   // the longest warning
         CHECK(hash_canvas(&c) != before);
         snprintf(name, sizeof(name), "confirm%s", sfx);
@@ -1114,6 +1118,39 @@ static void test_apps_platform(void)
     CHECK(!strncmp(text, "platform=kaihen: Switch 2 under kaiHEN", 38));
 }
 
+// Each console is offered only what it has.
+static void test_applicable(void)
+{
+    const size_t t1 = probe_test_index("T1"), t18 = probe_test_index("T18"), t19 = probe_test_index("T19");
+    CHECK(probe_test_applies(t19, ProbeHost_KaiHen) && probe_test_applies(t18, ProbeHost_KaiHen));
+    CHECK(!probe_test_applies(t19, ProbeHost_Atmosphere) && !probe_test_applies(t18, ProbeHost_Atmosphere));
+    CHECK(probe_test_applies(t1, ProbeHost_Atmosphere) && probe_test_applies(t19, ProbeHost_Unknown));
+
+    const ProbeMask all = probe_mask_reads();
+    CHECK(probe_mask_for(all, ProbeHost_KaiHen) == all);
+    CHECK(!probe_mask_has(probe_mask_for(all, ProbeHost_Atmosphere), t19));
+    CHECK(probe_mask_count(probe_mask_for(all, ProbeHost_Atmosphere)) == probe_mask_count(all) - 2);
+
+    CHECK(!probe_service_applies("ldr:ro", ProbeHost_Atmosphere));
+    CHECK(probe_service_applies("ldr:ro", ProbeHost_KaiHen) && probe_service_applies("pctl:s", ProbeHost_Atmosphere));
+
+    // The report does not list a trial the console has no use for.
+    static ProbeRun run;
+    static char out[8192];
+    probe_run_init(&run, probe_mask_for(all, ProbeHost_Atmosphere));
+    run.host = ProbeHost_Atmosphere;
+    probe_report(out, sizeof(out), "switch1", "1.2.3", NULL, NULL, NULL, &run, 0);
+    CHECK(strstr(out, "\nT1 ") && !strstr(out, "\nT19 ") && !strstr(out, "kaihen") && !strstr(out, "kaiHEN"));
+    run.host = ProbeHost_KaiHen;
+    probe_report(out, sizeof(out), "switch2", "1.2.3", NULL, NULL, NULL, &run, 0);
+    CHECK(strstr(out, "\nT19 "));
+
+    probe_about_text(out, sizeof(out), "switch1", "1.2.3");
+    CHECK(strstr(out, "Atmosph") && !strstr(out, "kaiHEN"));
+    probe_about_text(out, sizeof(out), "switch2", "1.2.3");
+    CHECK(strstr(out, "kaiHEN") && !strstr(out, "Atmosph"));
+}
+
 int main(void)
 {
     test_lines();
@@ -1141,5 +1178,6 @@ int main(void)
     test_apps();
     test_compare();
     test_apps_platform();
+    test_applicable();
     return CHECK_DONE("probe");
 }

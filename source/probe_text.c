@@ -172,6 +172,12 @@ static const ServiceUse SERVICE_USE[] = {
     {"ldr:ro", "kaiHEN: its session (T0)"},
 };
 
+bool probe_service_applies(const char *name, ProbeHost host)
+{
+    // kaiHEN's session hides behind ldr:ro; Atmosphère's programs have no use for it.
+    return !(host == ProbeHost_Atmosphere && name && !strcmp(name, "ldr:ro"));
+}
+
 const char *probe_service_use(const char *name)
 {
     for (size_t i = 0; name && i < sizeof(SERVICE_USE) / sizeof(SERVICE_USE[0]); i++)
@@ -369,6 +375,7 @@ const char *probe_home_verdict_name(ProbeHomeVerdict v)
 size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *version)
 {
     if (!out || !cap) return 0;
+    const bool kaihen = flavor && !strcmp(flavor, "switch2");
     const int n = snprintf(out, cap,
         "Boreale probe\n"
         "Version  %s (%s build)\n"
@@ -378,10 +385,9 @@ size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *v
         "\n"
         "What it does\n"
         "It asks the console what PlayGuard, Pulka and the agent need\n"
-        "(services, firmware, parental controls), under Atmosphère on Switch 1\n"
-        "or kaiHEN and its plugins on Switch 2, and writes the answers to the\n"
-        "SD card. It only reads, except the trials marked \"acts\", which stay\n"
-        "unticked until you confirm them.\n"
+        "(services, firmware, %s, parental controls) and writes the\n"
+        "answers to the SD card. It only reads, except the trials marked \"acts\",\n"
+        "which stay unticked until you confirm them.\n"
         "\n"
         "Files it writes (SD card, /config/boreale/probe/)\n"
         "probe-<build>.log, probe-<build>.report.txt (and dated copies),\n"
@@ -394,8 +400,9 @@ size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *v
         "Screen code adapted from Civ-Autoloader by Sean (MIT).\n"
         "stb_truetype and stb_image by Sean Barrett (public domain / MIT).\n"
         "Landscape from boreale-kit; Sora by The Sora Project Authors (OFL).\n"
-        "Built with devkitPro (libnx, libounce).\n",
-        version ? version : "?", flavor ? flavor : "?");
+        "Built with devkitPro (%s).\n",
+        version ? version : "?", flavor ? flavor : "?",
+        kaihen ? "kaiHEN and its plugins" : "Atmosphère", kaihen ? "libounce" : "libnx");
     if (n < 0) { out[0] = '\0'; return 0; }
     return (size_t)n >= cap ? cap - 1 : (size_t)n;
 }

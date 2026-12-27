@@ -49,6 +49,14 @@ bool probe_test_acts(size_t index)
     return index < PROBE_TEST_COUNT && PROBE_TESTS[index].warning != NULL;
 }
 
+bool probe_test_applies(size_t index, ProbeHost host)
+{
+    if (index >= PROBE_TEST_COUNT) return false;
+    // T18 compares with the list kaiHEN gives a plugin, T19 reads kaiHEN's plugins.
+    const char *id = PROBE_TESTS[index].id;
+    return !(host == ProbeHost_Atmosphere && (!strcmp(id, "T18") || !strcmp(id, "T19")));
+}
+
 // ---- the selection ----
 
 ProbeMask probe_mask_defaults(void)
@@ -65,6 +73,13 @@ ProbeMask probe_mask_reads(void)
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++)
         if (!probe_test_acts(i)) m |= (ProbeMask)1u << i;
     return m;
+}
+
+ProbeMask probe_mask_for(ProbeMask mask, ProbeHost host)
+{
+    for (size_t i = 0; i < PROBE_TEST_COUNT; i++)
+        if (!probe_test_applies(i, host)) mask &= ~((ProbeMask)1u << i);
+    return mask;
 }
 
 bool probe_mask_has(ProbeMask mask, size_t index)
@@ -491,6 +506,7 @@ size_t probe_report(char *out, size_t cap, const char *flavor, const char *versi
     put(&o, "\n");
     put(&o, "%-4s %-5s %-5s %-6s %s\n", "id", "state", "E/W", "ms", "verdict / what it asks");
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!probe_test_applies(i, run->host)) continue;
         if (run->status[i] == ProbeRun_Off) {
             put(&o, "%-4s %-5s\n", PROBE_TESTS[i].id, "off");
             continue;

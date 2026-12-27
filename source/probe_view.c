@@ -191,21 +191,35 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 #define SIDE_X 828
 #define SIDE_W 412
 
-void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
+void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeHost host, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
     header(canvas, font, flavor, version, "Ready", C_TEAL, ProbeTab_Trials);
-    gfx_glass(canvas, LIST_X, TOP, LIST_W, (int)PROBE_TEST_COUNT * ROW_H + 24, 20, C_GLASS, C_EDGE);
+    // Rows are the trials this console has a use for: `cursor` and `focus` count
+    // trials, so both are brought back to rows.
+    int rows = 0;
+    float focus_row = 0.0f;
+    for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!probe_test_applies(i, host)) {
+            if ((float)i < focus) focus_row -= 1.0f;
+            continue;
+        }
+        rows++;
+    }
+    focus_row += focus;
+    gfx_glass(canvas, LIST_X, TOP, LIST_W, rows * ROW_H + 24, 20, C_GLASS, C_EDGE);
 
-    const int gy = TOP + 12 + (int)(focus * ROW_H + 0.5f);
+    const int gy = TOP + 12 + (int)(focus_row * ROW_H + 0.5f);
     gfx_round_rect(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_FOCUS);
     gfx_outline(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_TEAL, 2.0f);
 
+    int row = 0;
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!probe_test_applies(i, host)) continue;
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
-        const int y = TOP + 12 + (int)i * ROW_H;
+        const int y = TOP + 12 + row++ * ROW_H;
         checkbox(canvas, LIST_X + 28, y + 8, on, t->locked);
         say(canvas, title, LIST_X + 62, y + 8, t->id, 15, on ? C_TEAL : C_FAINT);
         const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
@@ -416,7 +430,13 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
     int hx = 40;
     hint(canvas, font, &hx, FOOT_Y, "L R", "tabs");
     hint(canvas, font, &hx, FOOT_Y, "B", "back");
-    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, "What the console lets a program do, not what each app supports.", 14, C_MUTED);
+    char note[PROBE_WHY_MAX + 80] = "What the console lets a program do, not what each app supports.";
+    if (facts) {
+        char where[PROBE_WHY_MAX];
+        probe_platform_line(facts, where, sizeof(where));
+        snprintf(note, sizeof(note), "%s  ·  What a program may do, not what each app supports.", where);
+    }
+    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, note, 14, C_MUTED);
 }
 
 // ---- two reports ----

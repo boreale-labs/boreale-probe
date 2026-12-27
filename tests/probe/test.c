@@ -521,15 +521,19 @@ static void test_view(void)
         const char *sfx = pass ? "-1080" : "";
         char name[64];
 
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
         CHECK(px[0] != 0 && px[(h / 2) * w + w / 2] != 0);   // the page is painted
         const unsigned long menu_hash = hash_canvas(&c);
         snprintf(name, sizeof(name), "menu%s", sfx);
         save_ppm(&c, name);
-        probe_view_menu(&c, &font, "switch2", "1.2.3", probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), (float)probe_test_index("T1"), NULL);
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), (ProbeMask)1u << probe_test_index("T4"), probe_test_index("T1"), (float)probe_test_index("T1"), NULL);
         CHECK(hash_canvas(&c) != menu_hash);   // the cursor and the warning moved
 
         const unsigned long before = hash_canvas(&c);
+        // Under Atmosphère the list is shorter.
+        probe_view_menu(&c, &font, "switch", "1.2.3", ProbeHost_Atmosphere, probe_mask_defaults(), 0, probe_test_index("T20"), (float)probe_test_index("T20"), NULL);
+        snprintf(name, sizeof(name), "menu-sw1%s", sfx);
+        save_ppm(&c, name);
         probe_view_confirm(&c, &font, probe_test_index("T22"));   // the longest warning
         CHECK(hash_canvas(&c) != before);
         snprintf(name, sizeof(name), "confirm%s", sfx);
@@ -602,7 +606,7 @@ static void test_view(void)
         for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
             if (!strcmp(svc[i].name, "time:s") || !strcmp(svc[i].name, "es") || !strcmp(svc[i].name, "pctl:a") || !strcmp(svc[i].name, "pctl:s"))
                 svc[i].rc = 0x1015;
-        ProbeFacts facts = {.services = svc, .count = PROBE_SERVICE_COUNT};
+        ProbeFacts facts = {.services = svc, .count = PROBE_SERVICE_COUNT, .host = ProbeHost_KaiHen, .plugins_running = 4, .plugins_stopped = 1};
         facts.reads[ProbeFact_PlayLog].state = ProbeRead_Ok;
         facts.reads[ProbeFact_AppList].state = ProbeRead_Ok;
         facts.reads[ProbeFact_PlayTimer].state = ProbeRead_Ok;
@@ -902,7 +906,8 @@ static size_t make_report(char *out, size_t cap, const char *flavor, const char 
     static char table[3000], text[PROBE_APPS_TEXT_MAX];
     probe_services_table(table, sizeof(table), services, PROBE_SERVICE_COUNT);
     ProbeFacts facts;
-    memset(&facts, 0, sizeof(facts));
+    probe_facts_init(&facts);
+    facts.host     = !strcmp(flavor, "switch2") ? ProbeHost_KaiHen : ProbeHost_Atmosphere;
     facts.services = services;
     facts.count    = PROBE_SERVICE_COUNT;
     facts.reads[ProbeFact_PlayLog] = (ProbeRead){pdm_rc ? ProbeRead_Failed : ProbeRead_Ok, pdm_rc, NULL};
@@ -940,6 +945,9 @@ static void test_compare(void)
     CHECK(row_of(&d, "Console") && !strcmp(row_of(&d, "Console")->a, "Switch 1") && !strcmp(row_of(&d, "Console")->b, "Switch 2"));
     CHECK(row_of(&d, "Firmware") && !strcmp(row_of(&d, "Firmware")->b, "23.0.1"));
     CHECK(!row_of(&d, "Mode") && !row_of(&d, "System version"));
+    // Where each run was, from the head of the apps' list.
+    const ProbeDiffRow *host = row_of(&d, "System software");
+    CHECK(host && host->section == ProbeSection_Console && strstr(host->a, "Atmosphère") && strstr(host->b, "kaiHEN"));
     const ProbeDiffRow *r = row_of(&d, "pdm:qry");
     CHECK(r && r->section == ProbeSection_Services && !strcmp(r->a, "open") && !strncmp(r->b, "refused 0x00001015", 18));
     r = row_of(&d, "PlayGuard · Show the play time per game");
@@ -1057,6 +1065,96 @@ static void test_compare(void)
     free(fdata);
 }
 
+// ---- Switch 2 under kaiHEN, Switch 1 under Atmosphère ----
+
+static void test_apps_platform(void)
+{
+    char why[PROBE_WHY_MAX], line[PROBE_WHY_MAX];
+    static ProbeService all[64];
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) all[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
+    ProbeFacts f;
+    probe_facts_init(&f);
+    f.services = all;
+    f.count    = PROBE_SERVICE_COUNT;
+
+    // The background agent is a module on Switch 1, a plugin nobody built on Switch 2.
+    f.host = ProbeHost_Atmosphere;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "Atmosphère module"));
+    f.host = ProbeHost_KaiHen;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "kaiHEN plugin") && !strstr(why, "Atmosph"));
+    f.plugins_running = 4;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_NotMeasured && strstr(why, "4 plugins"));
+
+    // A refusal to this program says nothing of a plugin's access, but it does of a module's.
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++)
+        if (!strcmp(all[i].name, "ssl")) all[i].rc = 0x1015;
+    CHECK(can("playguard.agent", &f, NULL) == ProbeCan_NotMeasured);
+    f.host = ProbeHost_Atmosphere;
+    CHECK(can("playguard.agent", &f, why) == ProbeCan_No && strstr(why, "Atmosphère"));
+    // An app's refusal names the system it was refused under.
+    f.host = ProbeHost_KaiHen;
+    CHECK(can("pulka.server", &f, why) == ProbeCan_No && strstr(why, "ssl refused under kaiHEN"));
+
+    // The line that says where the run was.
+    probe_facts_init(&f);
+    CHECK(f.plugins_running < 0 && f.plugins_stopped < 0);
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "not identified"));
+    f.host = ProbeHost_KaiHen;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "Switch 2 under kaiHEN") && strstr(line, "plugins not read (T19)"));
+    f.plugins_running = 4;
+    f.plugins_stopped = 1;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "4 plugins running, 1 not started"));
+    f.plugins_running = 1;
+    f.plugins_stopped = 0;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "1 plugin running") && !strstr(line, "not started"));
+    f.host = ProbeHost_Atmosphere;
+    probe_platform_line(&f, line, sizeof(line));
+    CHECK(strstr(line, "Switch 1 under Atmosphère") && !strstr(line, "plugin") && !strstr(line, "kaiHEN"));
+
+    // The report's section opens with it, under a stable key.
+    static char text[PROBE_APPS_TEXT_MAX];
+    f.host = ProbeHost_KaiHen;
+    probe_apps_text(text, sizeof(text), &f);
+    CHECK(!strncmp(text, "platform=kaihen: Switch 2 under kaiHEN", 38));
+}
+
+// Each console is offered only what it has.
+static void test_applicable(void)
+{
+    const size_t t1 = probe_test_index("T1"), t18 = probe_test_index("T18"), t19 = probe_test_index("T19");
+    CHECK(probe_test_applies(t19, ProbeHost_KaiHen) && probe_test_applies(t18, ProbeHost_KaiHen));
+    CHECK(!probe_test_applies(t19, ProbeHost_Atmosphere) && !probe_test_applies(t18, ProbeHost_Atmosphere));
+    CHECK(probe_test_applies(t1, ProbeHost_Atmosphere) && probe_test_applies(t19, ProbeHost_Unknown));
+
+    const ProbeMask all = probe_mask_reads();
+    CHECK(probe_mask_for(all, ProbeHost_KaiHen) == all);
+    CHECK(!probe_mask_has(probe_mask_for(all, ProbeHost_Atmosphere), t19));
+    CHECK(probe_mask_count(probe_mask_for(all, ProbeHost_Atmosphere)) == probe_mask_count(all) - 2);
+
+    CHECK(!probe_service_applies("ldr:ro", ProbeHost_Atmosphere));
+    CHECK(probe_service_applies("ldr:ro", ProbeHost_KaiHen) && probe_service_applies("pctl:s", ProbeHost_Atmosphere));
+
+    // The report does not list a trial the console has no use for.
+    static ProbeRun run;
+    static char out[8192];
+    probe_run_init(&run, probe_mask_for(all, ProbeHost_Atmosphere));
+    run.host = ProbeHost_Atmosphere;
+    probe_report(out, sizeof(out), "switch1", "1.2.3", NULL, NULL, NULL, &run, 0);
+    CHECK(strstr(out, "\nT1 ") && !strstr(out, "\nT19 ") && !strstr(out, "kaihen") && !strstr(out, "kaiHEN"));
+    run.host = ProbeHost_KaiHen;
+    probe_report(out, sizeof(out), "switch2", "1.2.3", NULL, NULL, NULL, &run, 0);
+    CHECK(strstr(out, "\nT19 "));
+
+    probe_about_text(out, sizeof(out), "switch1", "1.2.3");
+    CHECK(strstr(out, "Atmosph") && !strstr(out, "kaiHEN"));
+    probe_about_text(out, sizeof(out), "switch2", "1.2.3");
+    CHECK(strstr(out, "kaiHEN") && !strstr(out, "Atmosph"));
+}
+
 int main(void)
 {
     test_lines();
@@ -1083,5 +1181,7 @@ int main(void)
     test_journal();
     test_apps();
     test_compare();
+    test_apps_platform();
+    test_applicable();
     return CHECK_DONE("probe");
 }

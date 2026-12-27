@@ -40,6 +40,9 @@ extern const size_t        PROBE_TEST_COUNT;
 // Index of a trial by its id ("T21"), or PROBE_TEST_COUNT when unknown.
 size_t probe_test_index(const char *id);
 bool   probe_test_acts(size_t index);
+// False for a trial about something this console does not have (kaiHEN's, on a
+// Switch 1): it is neither listed, run nor reported.
+bool   probe_test_applies(size_t index, ProbeHost host);
 
 typedef uint32_t ProbeMask;   // bit i = PROBE_TESTS[i]
 
@@ -53,6 +56,7 @@ ProbeMask probe_mask_unasked(ProbeMask mask);
 bool      probe_mask_has(ProbeMask mask, size_t index);
 unsigned  probe_mask_count(ProbeMask mask);
 unsigned  probe_mask_seconds(ProbeMask mask);        // the sum of `seconds`
+ProbeMask probe_mask_for(ProbeMask mask, ProbeHost host);   // without what does not apply
 
 // ---- the saved selection: /config/boreale/probe/probe.conf (schema 1) ----
 //
@@ -164,6 +168,7 @@ typedef struct {
     uint32_t       ms[PROBE_TEST_MAX];
     unsigned       base_errors, base_warnings;
     size_t         current;                  // PROBE_TEST_COUNT when none
+    ProbeHost      host;                     // set after probe_run_init; Unknown: every trial applies
     ProbeMask      mask;
     char           tail[PROBE_TAIL_LINES][PROBE_TAIL_WIDTH + 1];
     char           tail_level[PROBE_TAIL_LINES];   // E W I D V

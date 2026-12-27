@@ -52,6 +52,21 @@ it reads what the trials found.
 | `impossible` | every service that leads to it was refused (T1), or the trial that reads it failed |
 | `not measured` | the trial did not run or was skipped, T1 does not try the service (`ncm`), or it is a write: the probe makes none |
 
+The list starts with where the run was: **Switch 1 under Atmosphère**, or
+**Switch 2 under kaiHEN** with the plugins T19 found running and not started
+(`platform=kaihen: ...` in the report). The reasons follow it:
+
+- The part that runs without the app (Home Assistant in the background) is an
+  Atmosphère module on Switch 1 and would be a kaiHEN plugin on Switch 2. No
+  such plugin exists, and what this program may open does not say what a plugin
+  may: on Switch 2 the line stays `not measured`.
+- kaiHEN does not survive a restart: start it again before a run.
+
+Each console is only offered what it has. Under Atmosphère the list has no
+T18 nor T19 (both are about kaiHEN), T1 does not try `ldr:ro` (kaiHEN's
+session hides behind it), and nothing is read under `/kaihen`. Under kaiHEN
+nothing looks for Atmosphère.
+
 A service that opens is never enough for `possible`. It is what the console
 lets a program do, not what each app supports: PlayGuard does not support the
 Switch 2 yet. The tab shows the runs made since the probe started; before that,
@@ -67,7 +82,7 @@ It reads the two files and nothing else: no trial runs and no service is asked.
 | Shown | What |
 |---|---|
 | For PlayGuard and Pulka | a function that is `possible` on one and `impossible` on the other |
-| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, kaiHEN's description |
+| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, the system software (Atmosphère, or kaiHEN and its plugins), kaiHEN's description |
 | Services | a service open on one, refused on the other, or refused with another code |
 | Trials | another state (`ok`, `WARN`, `FAIL`) or another verdict |
 | Measured on one side only | a trial, service or function that one report did not measure: not a difference |
@@ -206,7 +221,7 @@ Neither trial has been run on a console yet.
 None of these trials has been run on a Switch 2 yet. For **T17**, start the probe
 from the album (or from a game that loads NROs) with a game suspended behind it,
 then again from the Home menu: the two runs say whether the sources agree and
-what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, run the probe, then delete the folder.
+what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, start kaiHEN again, run the probe, then delete the folder.
 
 ### Running T20 and T21 (HOME-button LED and block)
 

@@ -29,7 +29,7 @@ void probe_view_display_font(Font *display);
 
 // The frame is laid out in 1280x720 and scaled to the canvas. `focus` is where
 // the highlight stands, in rows: the cursor, or between two while it glides.
-void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice);
+void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeHost host, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice);
 // Over the list: what the trial does, then the two keys.
 void probe_view_confirm(Canvas *canvas, Font *font, size_t index);
 void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeRun *run, bool finished);

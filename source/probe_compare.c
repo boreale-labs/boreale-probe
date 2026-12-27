@@ -108,6 +108,12 @@ static void parse_service(ProbeParsed *out, const char *line)
 
 static void parse_app(ProbeParsed *out, const char *line)
 {
+    // "platform=kaihen: Switch 2 under kaiHEN, 4 plugins running" heads the list.
+    if (!strncmp(line, "platform=", 9)) {
+        const char *where = strstr(line, ": ");
+        if (where) take(out->platform, sizeof(out->platform), where + 2, strlen(where + 2));
+        return;
+    }
     if (strncmp(line, "  ", 2) != 0 || out->app_count >= PROBE_PARSED_APPS) return;
     ProbeParsedApp *a = &out->apps[out->app_count];
     const char *p = word(line, a->key, sizeof(a->key));
@@ -317,6 +323,8 @@ static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParse
     if (a->firmware[0] && b->firmware[0]) console_row(d, "Firmware", a->firmware, b->firmware);
     else console_row(d, "System version", a->hos, b->hos);
     console_row(d, "Mode", a->mode, b->mode);
+    // Reports from before the line have nothing to set beside it.
+    if (a->platform[0] && b->platform[0]) console_row(d, "System software", a->platform, b->platform);
     // kaiHEN's own line: absent means the card had no such file.
     // A long line is shown from just before where the two part, so the difference is on screen.
     if (strcmp(a->hen, b->hen) != 0) {

@@ -162,8 +162,6 @@ static const ServiceUse SERVICE_USE[] = {
     {"apm", "agent"},
     {"omm", "agent"},
     {"spl:", "agent"},
-    {"spl:mig", "PlayGuard, Pulka: keys, to install a game or a HOME menu icon"},
-    {"ncm", "PlayGuard, Pulka: the games' content (check, updates, install)"},
     {"time:u", "agent: the clock"},
     {"time:s", "PlayGuard: sets the system clock (NTP)"},
     {"bsd:u", "agent: network link (MQTT over TLS)"},

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "check.h"
 #include "probe_apps.h"
+#include "probe_pctl.h"
 #include "probe_plugin.h"
 #include "probe_menu.h"
 #include "probe_text.h"
@@ -1341,6 +1342,64 @@ static void test_plugin(void)
     CHECK(probe_plugin_compare(small, sizeof(small), &app, &s_plugin) == sizeof(small) - 1);
 }
 
+// The forced reads: the list is closed, and holds no write, no PIN, no account.
+static void test_pctl_reads(void)
+{
+    // Written out on purpose: a new command is a decision, taken here too.
+    static const uint32_t READS[] = {1006, 1010, 1012, 1018, 1023, 1031, 1032, 1034, 1035, 1037, 1039, 1044, 1062, 1065,
+                                     1206, 1403, 1406, 1426, 1453, 1454, 1455, 1456, 1458, 1459, 1460, 1603, 1903, 1904,
+                                     1952, 1954, 1955, 1956, 1957, 1958, 1959, 1960, 9404, 145601};
+    bool seen[sizeof(READS) / sizeof(READS[0])] = {false};
+    for (size_t i = 0; i < PROBE_PCTL_COUNT; i++) {
+        const ProbePctlCmd *c = &PROBE_PCTL_CMDS[i];
+        bool known = false;
+        for (size_t k = 0; k < sizeof(READS) / sizeof(READS[0]); k++)
+            if (READS[k] == c->cmd) known = seen[k] = true;
+        CHECK(known);
+        CHECK(!strncmp(c->name, "Get", 3) || !strncmp(c->name, "Is", 2));
+        CHECK(c->size <= PROBE_PCTL_OUT_MAX);
+        CHECK(!c->since || !c->until || c->since < c->until);
+        // Only GetSafetyLevelSettings and the watcher's status take something in.
+        CHECK((c->kind != ProbePctl_InU32 || c->cmd == 1034) && (c->kind != ProbePctl_InU8 || (c->cmd == 1460 && c->in == 0)));
+        CHECK(c->cmd != 1206 || c->kind == ProbePctl_PinLength);
+        CHECK(strlen(c->step) + sizeof("pctl:") <= PROBE_PLUGIN_STEP_MAX);
+        for (size_t j = i + 1; j < PROBE_PCTL_COUNT; j++) CHECK(strcmp(c->step, PROBE_PCTL_CMDS[j].step) != 0);
+    }
+    for (size_t k = 0; k < sizeof(READS) / sizeof(READS[0]); k++) CHECK(seen[k]);
+
+    const ProbePctlCmd *old = NULL, *pin = NULL;
+    for (size_t i = 0; i < PROBE_PCTL_COUNT; i++) {
+        if (PROBE_PCTL_CMDS[i].cmd == 1456) old = &PROBE_PCTL_CMDS[i];
+        if (PROBE_PCTL_CMDS[i].cmd == 1206) pin = &PROBE_PCTL_CMDS[i];
+    }
+    CHECK(!probe_pctl_outside(old, PROBE_HOS(20, 5, 0) | 0x80000000u) && probe_pctl_outside(old, PROBE_HOS(23, 6, 0)));
+
+    ProbePctlReply r = {0};
+    for (size_t i = 0; i < PROBE_PCTL_OUT_MAX; i++) r.data[i] = (uint8_t)i;
+    char line[200];
+    probe_pctl_line(line, sizeof(line), old, &r, PROBE_HOS(23, 0, 1));
+    CHECK(!strcmp(line, "1456 GetPlayTimerSettingsOld [1.0.0-20.5.0] rc=0x00000000 52 bytes, outside its versions"));
+    CHECK(probe_pctl_hex(line, sizeof(line), old, &r, 0) == 16 && !strncmp(line, "00 01 02", 8));
+    CHECK(probe_pctl_hex(line, sizeof(line), old, &r, 48) == 4 && !strcmp(line, "30 31 32 33"));
+    CHECK(probe_pctl_hex(line, sizeof(line), old, &r, 52) == 0);
+    r.rc = 0xF601;
+    probe_pctl_line(line, sizeof(line), old, &r, PROBE_HOS(18, 0, 0));
+    CHECK(!strcmp(line, "1456 GetPlayTimerSettingsOld [1.0.0-20.5.0] rc=0x0000F601"));
+    CHECK(probe_pctl_hex(line, sizeof(line), old, &r, 0) == 0);
+    // Of the PIN, only that there is one.
+    r.rc = 0;
+    r.count = 1;
+    probe_pctl_line(line, sizeof(line), pin, &r, PROBE_HOS(23, 0, 1));
+    CHECK(!strcmp(line, "1206 GetPinCodeLength rc=0x00000000 set"));
+    CHECK(probe_pctl_hex(line, sizeof(line), pin, &r, 0) == 0);
+
+    // In the plugin's file a forced read is a step like the others.
+    parse("schema=1\ntrying=pctl:1012\n");
+    CHECK(probe_plugin_skips(&s_plugin, "pctl:1012"));
+    parse("schema=1\ntrying=pctl:1012\npctl:1012=1012 GetRestrictedFeatures rc=0x00000000 4 bytes\npctl:1012+00=00 00 00 00\n");
+    CHECK(!s_plugin.crashed[0]);
+}
+
 int main(void)
 {
     test_lines();
@@ -1369,6 +1428,7 @@ int main(void)
     test_apps();
     test_display();
     test_plugin();
+    test_pctl_reads();
     test_compare();
     test_apps_platform();
     test_applicable();

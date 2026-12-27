@@ -216,6 +216,7 @@ the trial ends and the next one starts.
 | T2 | The parental controls' read commands, raw (result code and bytes) | `pctl_dump` |
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
+| T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
 | T12 | Cores, priorities, memory, the largest block it can allocate, the heap left and how it was started | `svcGetInfo`, `svcGetThread*`, `malloc` |
 | T13 | The applet type; focus and operation mode while it is open, for 45 s (press HOME, sleep and wake, dock or undock) | `applet*` |
@@ -228,6 +229,38 @@ the trial ends and the next one starts.
 | T14 | The first installed applications: id, NACP name and flags | `ns:am2`, `nsGetApplicationControlData` |
 | T25 | What installing and checking games needs: the content storage and database of the built-in memory and the SD card (free room, number of records, 16 bytes of one content), and a key derived from zeros through `spl:mig`. Nothing is written; no id, byte or key is logged | `ncm*`, `splCryptoGenerateAesKek` |
 | T26 (`acts`) | Can Aurore, so PlayGuard and Pulka, show its screen: device, two framebuffers at the screen's size, swapchain, two shaders, 240 moving squares for 8 s, then everything given back. Frames a second, late frames and the memory left | deko3d (Switch), drako3d (Switch 2) |
+
+### T27: the forced reads
+
+T2 asks what the apps ask, each command behind its firmware gate. T27 sends
+every read of a closed list (`source/probe_pctl.c`) straight to the service,
+on its own session, and logs the number, the name, the documented versions, the
+exact result code and the bytes. It says `outside its versions` when the answer
+comes from a firmware the command is not documented for: that is not the same
+as `possible`, and T27 never changes a verdict of the Apps tab. The probe asks
+for a fixed number of bytes: where no layout is documented (1012, 1023, 1955,
+1426, 9404), bytes the service did not write may follow its own.
+
+On a recent firmware little is new: 1010, 1012, 1018, 1023, 1065, 1426, 1456,
+1603, 1955 and 9404 are the commands no other trial sends. A command that takes
+the program down is written before it is sent, and is not sent again. T24's
+plugin asks the same list, last of all, and T24 copies its answers in the log.
+
+Kept out, on purpose:
+
+| Commands | Why |
+|---|---|
+| Every setter, delete, start, stop, revert, enter, leave, disable and enable | they change something |
+| 1001 to 1005, 1013 to 1016, 1019 to 1022, 1061, 1471 | permission checks of an application: they take an input, may show a screen or record the check |
+| 1201 to 1205, 1208, 1209 | take or return a PIN or a master key (T2 alone asks 1208, and wipes the answer) |
+| 1207, 1432, 1457, 1473, 1475, 3001 | return an event handle, which no app uses |
+| 1411, 1412, 1421, 1424, 2009 to 2015, 9406 | an account, its nickname or picture, or the console's identifier |
+| 2001 to 2027 | pairing requests; 2023 reads, but its input is not documented |
+| 9401, 9402 | events whose reading may consume them |
+
+Other services: the apps' reads of the play log, the installed applications and
+the content database are trials already (T3, T14, T25), and their command numbers
+move with the firmware, so none is forced.
 
 ### Running T22 and T23 (direct link between two consoles)
 

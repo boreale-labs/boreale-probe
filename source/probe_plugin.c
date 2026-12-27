@@ -92,8 +92,10 @@ bool probe_plugin_skips(const ProbePlugin *previous, const char *step)
 
 void probe_plugin_facts(const ProbePlugin *plugin, ProbeFacts *out)
 {
-    memset(out, 0, sizeof(*out));
+    probe_facts_init(out);
     if (!plugin || !plugin->present) return;
+    out->host = ProbeHost_KaiHen;
+    out->from_plugin = true;
     out->services = plugin->services;
     out->count = plugin->service_count;
     memcpy(out->reads, plugin->reads, sizeof(out->reads));
@@ -153,7 +155,8 @@ size_t probe_plugin_compare(char *out, size_t cap, const ProbeFacts *app, const 
     if (!differ) put(out, cap, &len, "  none\n");
 
     put(out, cap, &len, "App functions (from the app | from a plugin)\n");
-    const ProbeFacts none = {0};
+    ProbeFacts none;
+    probe_facts_init(&none);
     for (size_t i = 0; i < PROBE_FEATURE_COUNT; i++) {
         const ProbeFeature *f = &PROBE_FEATURES[i];
         char why_app[PROBE_WHY_MAX], why_plugin[PROBE_WHY_MAX];

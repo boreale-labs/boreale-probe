@@ -32,7 +32,7 @@ typedef struct {
 } ProbeTestInfo;
 
 // In the order the probe runs them: cheap and inert first, the ones that act
-// (T20 to T23) and the long watch last. A trial that acts has a `warning`; it is
+// (T24, T20 to T23) and the long watch last. A trial that acts has a `warning`; it is
 // never ticked by default and never restored from the selection file.
 extern const ProbeTestInfo PROBE_TESTS[];
 extern const size_t        PROBE_TEST_COUNT;
@@ -40,6 +40,9 @@ extern const size_t        PROBE_TEST_COUNT;
 // Index of a trial by its id ("T21"), or PROBE_TEST_COUNT when unknown.
 size_t probe_test_index(const char *id);
 bool   probe_test_acts(size_t index);
+// False for a trial about something this console does not have (kaiHEN's, on a
+// Switch 1): it is neither listed, run nor reported.
+bool   probe_test_applies(size_t index, ProbeHost host);
 
 typedef uint32_t ProbeMask;   // bit i = PROBE_TESTS[i]
 
@@ -53,6 +56,7 @@ ProbeMask probe_mask_unasked(ProbeMask mask);
 bool      probe_mask_has(ProbeMask mask, size_t index);
 unsigned  probe_mask_count(ProbeMask mask);
 unsigned  probe_mask_seconds(ProbeMask mask);        // the sum of `seconds`
+ProbeMask probe_mask_for(ProbeMask mask, ProbeHost host);   // without what does not apply
 
 // ---- the saved selection: /config/boreale/probe/probe.conf (schema 1) ----
 //
@@ -164,6 +168,7 @@ typedef struct {
     uint32_t       ms[PROBE_TEST_MAX];
     unsigned       base_errors, base_warnings;
     size_t         current;                  // PROBE_TEST_COUNT when none
+    ProbeHost      host;                     // set after probe_run_init; Unknown: every trial applies
     ProbeMask      mask;
     char           tail[PROBE_TAIL_LINES][PROBE_TAIL_WIDTH + 1];
     char           tail_level[PROBE_TAIL_LINES];   // E W I D V
@@ -186,6 +191,8 @@ const char *probe_run_status_name(ProbeRunStatus status);   // "ok", "warn", "FA
 ProbeRunStatus probe_run_worst(const ProbeRun *run);
 
 // ---- the report ----
+
+#define PROBE_REPORT_SCHEMA 1u   // the report's `schema=` line: probe_compare.h reads it back
 
 // The report written to the SD: a summary a person can paste into the issue,
 // the log being the detail.

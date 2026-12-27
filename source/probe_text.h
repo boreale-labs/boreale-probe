@@ -96,6 +96,12 @@ const char *probe_service_use(const char *name);
 
 // The about page (R in the list): the standard facts of a homebrew, name, version,
 // build, author, licence, source, what it does and what it credits. Returns the length.
+// What the console runs: Atmosphère and its modules (Switch 1), or kaiHEN and
+// its plugins (Switch 2). boreale-kit's sys_platform tells them apart.
+typedef enum { ProbeHost_Unknown = 0, ProbeHost_Atmosphere, ProbeHost_KaiHen } ProbeHost;
+// False for a service only the other system has a use for: it is not tried.
+bool probe_service_applies(const char *name, ProbeHost host);
+
 size_t probe_about_text(char *out, size_t cap, const char *flavor, const char *version);
 // The report's services table, one line per service: name, answer, use.
 // Returns the length written.

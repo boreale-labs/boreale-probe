@@ -141,7 +141,7 @@ static void header(Canvas *canvas, Font *font, const char *flavor, const char *v
     snprintf(buf, sizeof(buf), "%s  ·  %s", version ? version : "?", flavor ? flavor : "?");
     say(canvas, font, 105, 66, buf, 14, C_MUTED);
     if (tab >= 0) {
-        static const char *const TABS[ProbeTab_Count] = {"Trials", "Apps", "Journal", "Report", "About"};
+        static const char *const TABS[ProbeTab_Count] = {"Trials", "Apps", "Journal", "Report", "Compare", "About"};
         int x = 440;
         keycap(canvas, font, x, 41, 30, "L");
         x += 46;
@@ -185,27 +185,41 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 
 // ---- the list ----
 
-#define ROW_H 35
+#define ROW_H 33
 #define LIST_X 40
 #define LIST_W 772
 #define SIDE_X 828
 #define SIDE_W 412
 
-void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
+void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeHost host, ProbeMask mask, ProbeMask crashed, size_t cursor, float focus, const char *notice)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
     header(canvas, font, flavor, version, "Ready", C_TEAL, ProbeTab_Trials);
-    gfx_glass(canvas, LIST_X, TOP, LIST_W, (int)PROBE_TEST_COUNT * ROW_H + 24, 20, C_GLASS, C_EDGE);
+    // Rows are the trials this console has a use for: `cursor` and `focus` count
+    // trials, so both are brought back to rows.
+    int rows = 0;
+    float focus_row = 0.0f;
+    for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!probe_test_applies(i, host)) {
+            if ((float)i < focus) focus_row -= 1.0f;
+            continue;
+        }
+        rows++;
+    }
+    focus_row += focus;
+    gfx_glass(canvas, LIST_X, TOP, LIST_W, rows * ROW_H + 24, 20, C_GLASS, C_EDGE);
 
-    const int gy = TOP + 12 + (int)(focus * ROW_H + 0.5f);
+    const int gy = TOP + 12 + (int)(focus_row * ROW_H + 0.5f);
     gfx_round_rect(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_FOCUS);
     gfx_outline(canvas, LIST_X + 10, gy, LIST_W - 20, ROW_H, 12, C_TEAL, 2.0f);
 
+    int row = 0;
     for (size_t i = 0; i < PROBE_TEST_COUNT; i++) {
+        if (!probe_test_applies(i, host)) continue;
         const ProbeTestInfo *t = &PROBE_TESTS[i];
         const bool on = probe_mask_has(mask, i);
-        const int y = TOP + 12 + (int)i * ROW_H;
+        const int y = TOP + 12 + row++ * ROW_H;
         checkbox(canvas, LIST_X + 28, y + 8, on, t->locked);
         say(canvas, title, LIST_X + 62, y + 8, t->id, 15, on ? C_TEAL : C_FAINT);
         const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
@@ -380,7 +394,7 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 #define APP_W 592
 #define APP_ROW 41
 
-void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts)
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
@@ -407,7 +421,16 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
             const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
             const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
             chip(canvas, font, x + 16, y + 9, probe_can_name(can), color);
-            fit(canvas, font, x + 130, y + 3, APP_W - 146, f->name, 15, C_TEXT);
+            int room = APP_W - 146;
+            if (plugin) {   // what the same function gets from the plugin, at the end of its line
+                char other[PROBE_WHY_MAX], tag[32];
+                const ProbeCan p = probe_feature_verdict(f, plugin, other, sizeof(other));
+                snprintf(tag, sizeof(tag), "plugin: %s", probe_can_name(p));
+                const int w = font_width(font, tag, 13) + 20;
+                chip(canvas, font, x + APP_W - 14 - w, y + 1, tag, p == ProbeCan_Yes ? C_TEAL : p == ProbeCan_No ? C_CORAL : C_MUTED);
+                room -= w + 6;
+            }
+            fit(canvas, font, x + 130, y + 3, room, f->name, 15, C_TEXT);
             fit(canvas, font, x + 130, y + 22, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
             y += APP_ROW;
         }
@@ -416,7 +439,161 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
     int hx = 40;
     hint(canvas, font, &hx, FOOT_Y, "L R", "tabs");
     hint(canvas, font, &hx, FOOT_Y, "B", "back");
-    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, "What the console lets a program do, not what each app supports.", 14, C_MUTED);
+    char note[PROBE_WHY_MAX + 80] = "What the console lets a program do, not what each app supports.";
+    if (facts) {
+        char where[PROBE_WHY_MAX];
+        probe_platform_line(facts, where, sizeof(where));
+        snprintf(note, sizeof(note), "%s  ·  What a program may do, not what each app supports.", where);
+    }
+    right(canvas, font, PAGE_W - 40, FOOT_Y + 4, note, 14, C_MUTED);
+}
+
+// ---- two reports ----
+
+#define REPORT_ROW 44
+
+void probe_view_reports(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeList *list, size_t cursor, int picked)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, "Ready", C_TEAL, ProbeTab_Compare);
+    gfx_glass(canvas, 40, TOP, PAGE_W - 80, 544, 20, C_GLASS, C_EDGE);
+    say(canvas, title, 64, TOP + 14, picked < 0 ? "Choose a first report" : "Now the one to compare it with", 22, C_TEXT);
+    right(canvas, font, PAGE_W - 64, TOP + 20, "Reads the files only: no trial runs.", 13, C_MUTED);
+
+    const size_t first = cursor >= PROBE_VIEW_REPORT_ROWS ? cursor + 1 - PROBE_VIEW_REPORT_ROWS : 0;
+    for (size_t row = 0; row < PROBE_VIEW_REPORT_ROWS && first + row < list->count; row++) {
+        const size_t i = first + row;
+        const ProbeListed *r = &list->items[i];
+        const int y = TOP + 52 + (int)row * REPORT_ROW;
+        const bool ok = r->kind == ProbeFile_Ok;
+        if ((int)i == picked) gfx_round_rect(canvas, 52, y + 2, PAGE_W - 104, REPORT_ROW - 4, 12, rgba(63, 224, 189, 40));
+        if (i == cursor) {
+            gfx_round_rect(canvas, 52, y + 2, PAGE_W - 104, REPORT_ROW - 4, 12, C_FOCUS);
+            gfx_outline(canvas, 52, y + 2, PAGE_W - 104, REPORT_ROW - 4, 12, C_TEAL, 2.0f);
+        }
+        checkbox(canvas, 68, y + 12, (int)i == picked, false);
+        if (ok) {
+            char date[32], about[96];
+            probe_utc_text(r->utc, date, sizeof(date));
+            say(canvas, title, 104, y + 11, r->console, 18, C_TEXT);
+            snprintf(about, sizeof(about), "firmware %s", r->firmware[0] ? r->firmware : "unknown");
+            fit(canvas, font, 220, y + 13, 190, about, 15, C_TEXT);
+            say(canvas, font, 424, y + 13, date, 15, C_MUTED);
+            fit(canvas, font, 650, y + 13, 170, r->version, 13, C_FAINT);
+            fit(canvas, font, 836, y + 14, PAGE_W - 836 - 68, r->name, 13, C_FAINT);
+        } else {
+            chip(canvas, font, 104, y + 11, probe_file_kind_why(r->kind), C_AMBER);
+            fit(canvas, font, 300, y + 13, PAGE_W - 368, r->name, 15, C_FAINT);
+        }
+    }
+
+    size_t usable = 0;
+    for (size_t i = 0; i < list->count; i++) usable += list->items[i].kind == ProbeFile_Ok;
+    if (usable < 2) {
+        const int y = TOP + 80 + (int)(list->count < 6 ? list->count : 6) * REPORT_ROW;
+        say(canvas, title, 64, y, "Two reports are needed.", 20, C_AMBER);
+        wrapped(canvas, font, 64, y + 36, PAGE_W - 128,
+                "Run the probe again, or copy the report of another console into /config/boreale/probe/ on this SD card. "
+                "Give the copy its own name, ending in .report.txt.", 15, C_MUTED);
+    } else if (list->more) {
+        char more[64];
+        snprintf(more, sizeof(more), "%u more files are not listed.", (unsigned)list->more);
+        say(canvas, font, 64, TOP + 544 - 28, more, 13, C_MUTED);
+    }
+    foot(canvas);
+    int x = 40;
+    hint(canvas, font, &x, FOOT_Y, "A", "choose");
+    hint(canvas, font, &x, FOOT_Y, "X", "read again");
+    hint(canvas, font, &x, FOOT_Y, "L R", "tabs");
+    hint(canvas, font, &x, FOOT_Y, "B", picked < 0 ? "back" : "choose again");
+}
+
+static uint32_t tone_color(ProbeTone tone)
+{
+    switch (tone) {
+    case ProbeTone_Good:  return C_TEAL;
+    case ProbeTone_Bad:   return C_CORAL;
+    case ProbeTone_Warn:  return C_AMBER;
+    case ProbeTone_Faint: return C_FAINT;
+    default:              return C_TEXT;
+    }
+}
+
+static void report_card(Canvas *canvas, Font *font, Font *title, int x, const char *letter, const ProbeListed *r, uint32_t edge)
+{
+    gfx_glass(canvas, x, TOP, 346, 92, 20, C_GLASS, C_EDGE);
+    gfx_round_rect(canvas, x + 16, TOP + 16, 30, 30, 9, edge);
+    say(canvas, title, x + 24, TOP + 20, letter, 18, C_INK);
+    char head[64], date[32];
+    snprintf(head, sizeof(head), "%s  ·  %s", r->console, r->firmware[0] ? r->firmware : "?");
+    fit(canvas, title, x + 58, TOP + 20, 272, head, 18, C_TEXT);
+    probe_utc_text(r->utc, date, sizeof(date));
+    say(canvas, font, x + 16, TOP + 52, date, 13, C_MUTED);
+    fit(canvas, font, x + 16, TOP + 70, 314, r->name, 12, C_FAINT);
+}
+
+#define CMP_ROW 30
+
+size_t probe_view_compare(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeDiff *diff, const ProbeListed *a,
+                          const ProbeListed *b, size_t first)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, "Compared", C_BLUE, ProbeTab_Compare);
+
+    gfx_glass(canvas, 40, TOP, 484, 92, 20, C_GLASS, C_EDGE);
+    char big[64], sub[96];
+    if (diff->differences) snprintf(big, sizeof(big), "%u difference%s", (unsigned)diff->differences, diff->differences == 1 ? "" : "s");
+    else snprintf(big, sizeof(big), "No difference");
+    say(canvas, title, 64, TOP + 14, big, 28, diff->differences ? C_TEXT : C_TEAL);
+    const size_t apps = diff->in_section[ProbeSection_Apps];
+    if (apps) snprintf(sub, sizeof(sub), "%u change%s for PlayGuard and Pulka", (unsigned)apps, apps == 1 ? "" : "s");
+    else snprintf(sub, sizeof(sub), "Nothing measured on both changes for the apps");
+    fit(canvas, font, 64, TOP + 60, 440, sub, 15, apps ? C_AMBER : C_MUTED);
+    report_card(canvas, font, title, 540, "A", a, C_BLUE);
+    report_card(canvas, font, title, 894, "B", b, C_VIOLET);
+
+    gfx_glass(canvas, 40, TOP + 102, PAGE_W - 80, 446, 20, C_GLASS, C_EDGE);
+    size_t line = 0;
+    ProbeSection section = ProbeSection_Count;
+    int y = TOP + 112;
+    for (size_t i = 0; i < diff->count; i++) {
+        const ProbeDiffRow *r = &diff->rows[i];
+        if (r->section != section) {
+            section = r->section;
+            if (line >= first && line < first + PROBE_VIEW_COMPARE_ROWS) {
+                say(canvas, title, 64, y + 7, probe_section_name(section), 15, section == ProbeSection_Unmeasured ? C_MUTED : C_TEAL);
+                gfx_rect(canvas, 64, y + CMP_ROW - 3, PAGE_W - 128, 1, C_EDGE);
+                y += CMP_ROW;
+            }
+            line++;
+        }
+        if (line >= first && line < first + PROBE_VIEW_COMPARE_ROWS) {
+            const bool faint = r->section == ProbeSection_Unmeasured;
+            fit(canvas, font, 64, y + 7, 462, r->label, 14, faint ? C_MUTED : C_TEXT);
+            fit(canvas, font, 540, y + 7, 340, r->a, 14, faint ? C_FAINT : tone_color(r->tone_a));
+            fit(canvas, font, 894, y + 7, 320, r->b, 14, faint ? C_FAINT : tone_color(r->tone_b));
+            y += CMP_ROW;
+        }
+        line++;
+    }
+    if (!diff->count) {
+        say(canvas, title, 64, TOP + 140, "These two reports say the same thing.", 22, C_TEXT);
+        say(canvas, font, 64, TOP + 180, "Times and durations are not compared.", 15, C_MUTED);
+    }
+    foot(canvas);
+    int x = 40;
+    hint(canvas, font, &x, FOOT_Y, "Up Down", "scroll");
+    hint(canvas, font, &x, FOOT_Y, "L R", "tabs");
+    hint(canvas, font, &x, FOOT_Y, "B", "other reports");
+    if (line) {
+        char pos[64];
+        const size_t last = first + PROBE_VIEW_COMPARE_ROWS < line ? first + PROBE_VIEW_COMPARE_ROWS : line;
+        snprintf(pos, sizeof(pos), "lines %u-%u of %u", (unsigned)first + 1, (unsigned)last, (unsigned)line);
+        right(canvas, font, PAGE_W - 40, FOOT_Y + 4, pos, 14, C_TEXT);
+    }
+    return line;
 }
 
 // ---- the journal ----

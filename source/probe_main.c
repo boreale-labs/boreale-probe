@@ -28,10 +28,12 @@
 
 #include "core/nacp.h"
 #include "core/pctl_ops.h"
+#include "core/sys_platform.h"
 #include "probe_apps.h"
 #include "probe_gfx.h"
 #include "probe_ldn.h"
 #include "probe_menu.h"
+#include "probe_plugin.h"
 #include "probe_text.h"
 #include "probe_scene.h"
 #include "probe_view.h"
@@ -68,7 +70,7 @@
 #define REPORT_STAMPED LOG_DIR "/probe-" PROBE_FLAVOR "-%s.report.txt"
 
 #define WATCH_SECONDS 45   // T13: how long the app is watched for focus and mode changes
-#define REPORT_MAX    12288
+#define REPORT_MAX    16000
 #define EVENTS_SHOWN  24   // T3: the newest play-log entries listed
 #define GAMES_SHOWN   12   // T14: installed applications listed
 
@@ -88,6 +90,10 @@ static ProbeRun s_run;
 static ProbeConf s_conf;
 static ProbeFacts s_facts;      // what the trials of the last run measured
 static bool       s_have_run;   // a run ended since the program started
+static ProbePlugin s_plugin;   // what T24's plugin measured, when it ran
+static bool        s_have_plugin;
+static ProbeFacts  s_plugin_facts;
+static ProbeHost  s_host;       // Atmosphère or kaiHEN: set at start, decides what is offered
 
 // A reading a trial made, for what the apps could do (probe_apps.h).
 static void fact(ProbeFactId id, bool ok, u32 rc, const char *note)
@@ -134,7 +140,7 @@ typedef struct {
     u32         width, height;
 } Display;
 
-typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line } Scene;
+typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line, Scene_Reports, Scene_Compare } Scene;
 
 static Display s_display;
 static Font    s_font;
@@ -149,7 +155,14 @@ static struct {
     size_t      first;   // its first visible line
     size_t      lines;
     float       focus;   // where the list's highlight stands, in rows
+    size_t      cursor_report;
+    int         picked;  // the first report chosen, -1 for none
 } s_view;
+
+// Two reports side by side (probe_compare.h).
+static ProbeList   s_reports;
+static ProbeDiff   s_diff;
+static ProbeListed s_sides[2];   // the two compared, the older first
 
 // The journal screen: a run's log read back from the card.
 #define JOURNAL_BYTES (256u * 1024u)
@@ -231,8 +244,15 @@ static void present(bool finished)
     case Scene_Text:
         s_view.lines = probe_view_text(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.tab, s_view.text, s_view.first);
         break;
+    case Scene_Reports:
+        probe_view_reports(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_reports, s_view.cursor_report, s_view.picked);
+        break;
+    case Scene_Compare:
+        s_view.lines = probe_view_compare(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, &s_diff, &s_sides[0], &s_sides[1], s_view.first);
+        break;
     case Scene_Apps:
-        probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL);
+        probe_view_apps(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_have_run ? &s_facts : NULL,
+                        s_have_run && s_have_plugin ? &s_plugin_facts : NULL);
         break;
     case Scene_Journal:
     case Scene_Picker:
@@ -246,7 +266,7 @@ static void present(bool finished)
         break;
     case Scene_Menu:
     case Scene_Confirm:
-        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.mask, s_state.crashed, s_view.cursor, s_view.focus, s_view.notice);
+        probe_view_menu(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_host, s_view.mask, s_state.crashed, s_view.cursor, s_view.focus, s_view.notice);
         if (s_view.scene == Scene_Confirm) probe_view_confirm(&canvas, &s_font, s_view.cursor);
         break;
     default:
@@ -381,9 +401,28 @@ static size_t state_load(char *step)
     return fell;
 }
 
+static const char *entry_kind(const char *path);
+
+// Atmosphère or kaiHEN, by boreale-kit's rule. The Switch 2 build only runs
+// under kaiHEN; the /kaihen folder tells a Switch 1 build run there.
+static ProbeHost probe_host(void)
+{
+#ifdef __SWITCH2__
+    const bool marker = true;
+#else
+    const bool marker = strcmp(entry_kind("/kaihen"), "dir") == 0;
+#endif
+    const SysPlatformFacts f = {.is_atmosphere = hosversionIsAtmosphere(), .kaihen_marker = marker};
+    switch (sys_platform_classify(&f)) {
+    case SysPlatform_Atmosphere: return ProbeHost_Atmosphere;
+    case SysPlatform_KaiHen:     return ProbeHost_KaiHen;
+    default:                     return ProbeHost_Unknown;
+    }
+}
+
 // What the console was when the run began, as "key=value" lines: for the head of
 // the report and the log. Everything here is read, nothing is asked of a service.
-static char s_context[480];
+static char s_context[520];
 
 static void build_context(void)
 {
@@ -397,7 +436,7 @@ static void build_context(void)
     // kaiHEN's own description of the build, when the card has it (the file's format is
     // not ours: it is shown as it is, on one line).
     char json[200];
-    const size_t got = sd_read_text("/kaihen/system.json", json, sizeof(json));
+    const size_t got = s_host == ProbeHost_KaiHen ? sd_read_text("/kaihen/system.json", json, sizeof(json)) : 0;
     if (got) {
         for (size_t i = 0; i < got; i++)
             if (json[i] == '\n' || json[i] == '\r' || json[i] == '\t') json[i] = ' ';
@@ -493,8 +532,9 @@ static void t0_context(void)
     probe_log(&s_log, "build: libnx");
 #endif
     const u32 hos = hosversionGet();
-    probe_log(&s_log, "hos=%u.%u.%u atmosphere=%d", (unsigned)HOSVER_MAJOR(hos), (unsigned)HOSVER_MINOR(hos),
-              (unsigned)HOSVER_MICRO(hos), hosversionIsAtmosphere() ? 1 : 0);
+    probe_log(&s_log, "hos=%u.%u.%u host=%s", (unsigned)HOSVER_MAJOR(hos), (unsigned)HOSVER_MINOR(hos),
+              (unsigned)HOSVER_MICRO(hos),
+              s_host == ProbeHost_KaiHen ? "kaihen" : s_host == ProbeHost_Atmosphere ? "atmosphere" : "unknown");
 
     Result rc = setsysInitialize();
     if (R_SUCCEEDED(rc)) {
@@ -502,6 +542,10 @@ static void t0_context(void)
         rc = setsysGetFirmwareVersion(&fw);
         if (R_SUCCEEDED(rc)) {
             probe_log(&s_log, "firmware=%s", fw.display_version);
+            // Also in the report's head: hos= there is what the loader said.
+            const size_t used = strlen(s_context);
+            snprintf(s_context + used, sizeof(s_context) - used, "%sfirmware=%s\n", used && s_context[used - 1] != '\n' ? "\n" : "",
+                     fw.display_version);
             // An NRO on the Switch 2 is told 20.0.0 by its loader while set:sys says 23.0.1
             // (seen 2026-12-21), and every service command is gated on that number: the
             // play timer read was skipped as "firmware below 21.0.0". Trust set:sys, like the agent.
@@ -529,9 +573,12 @@ static void t0_context(void)
         p += len + (end ? 1 : 0);
     }
     probe_log(&s_log, "tick_freq=%llu", (unsigned long long)armGetSystemTickFreq());
-    probe_log(&s_log, "sd: /atmosphere=%s /kaihen=%s /kaihen/plugins=%s /switch=%s /bootloader=%s",
-              entry_kind("/atmosphere"), entry_kind("/kaihen"), entry_kind("/kaihen/plugins"),
-              entry_kind("/switch"), entry_kind("/bootloader"));
+    if (s_host == ProbeHost_KaiHen)
+        probe_log(&s_log, "sd: /kaihen=%s /kaihen/plugins=%s /switch=%s", entry_kind("/kaihen"), entry_kind("/kaihen/plugins"),
+                  entry_kind("/switch"));
+    else
+        probe_log(&s_log, "sd: /atmosphere=%s /switch=%s /bootloader=%s", entry_kind("/atmosphere"), entry_kind("/switch"),
+                  entry_kind("/bootloader"));
 
     // T11: how the program was started. A Switch 1 NRO run from a Switch 1 title shows
     // here that it has its own loader environment and process.
@@ -579,13 +626,15 @@ static void t0_context(void)
 
 // T1: which services a session opens on. Opened and closed, nothing sent.
 static ProbeService s_services[64];
+static size_t       s_service_count;
 
 static void t1_services(void)
 {
     t_begin("T1", "services (open, close)");
-    const size_t n = PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64;
-    for (size_t i = 0; i < n; i++) {
-        ProbeService *s = &s_services[i];
+    size_t n = 0;
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT && n < 64; i++) {
+        if (!probe_service_applies(PROBE_SERVICE_NAMES[i], s_host)) continue;
+        ProbeService *s = &s_services[n++];
         s->name  = PROBE_SERVICE_NAMES[i];
         s->tried = false;   // a service skipped this run is not the answer of the one before
         s->rc    = 0;
@@ -604,6 +653,7 @@ static void t1_services(void)
         const char *hint = probe_sm_hint(s->rc);
         probe_log(&s_log, "T1 %-9s rc=%s%s%s", s->name, RC(s->rc), hint ? " " : "", hint ? hint : "");
     }
+    s_service_count = n;
     ProbeVerdict v;
     probe_verdict(s_services, n, &v);
     probe_log(&s_log, "T1 verdict=%s opened=%u refused=%u pctl=%d pdm=%d ns=%d", probe_verdict_name(v.kind), v.opened,
@@ -822,7 +872,8 @@ static void t13_applet(void)
 static void t17_running_application(void)
 {
     t_begin("T17", "running application: pm:dmnt, pm:info, ro:dmnt, pdm:qry");
-    probe_logl(&s_log, ProbeLevel_Debug, "T17 pluginRunningApplication() is a plugin-runtime call: not linked here, measured by the plugin lot (K6a)");
+    if (s_host == ProbeHost_KaiHen)
+        probe_logl(&s_log, ProbeLevel_Debug, "T17 pluginRunningApplication() is a plugin-runtime call: not linked here, measured by the plugin lot (K6a)");
 
     u64 pid = 0, pm_program = 0;
     Result pm_rc = pmdmntInitialize();
@@ -895,8 +946,9 @@ static void t17_running_application(void)
 
     const ProbeAppAgreement a = probe_app_agreement((u32)pm_rc, pm_program, pdm_program, false, 0);
     probe_logl(&s_log, a == ProbeApp_Differ ? ProbeLevel_Warning : ProbeLevel_Info,
-               "T17 verdict=%s pm=%016llX pdm=%016llX (kaiHEN's plugin call: not measured here)", probe_app_agreement_name(a),
-               (unsigned long long)pm_program, (unsigned long long)pdm_program);
+               "T17 verdict=%s pm=%016llX pdm=%016llX%s", probe_app_agreement_name(a),
+               (unsigned long long)pm_program, (unsigned long long)pdm_program,
+               s_host == ProbeHost_KaiHen ? " (kaiHEN's plugin call: not measured here)" : "");
     result("%s", probe_app_agreement_name(a));
     if (a == ProbeApp_OnlyOne || a == ProbeApp_NoneSeen)
         probe_logl(&s_log, ProbeLevel_Debug, "T17 read: run it again with a game suspended behind the probe if no game was open");
@@ -1022,6 +1074,8 @@ static void t19_plugin_status(void)
                     if (!eol) break;
                     p = eol + 1;
                 }
+                s_facts.plugins_running = (int)running;
+                s_facts.plugins_stopped = (int)not_started;
                 probe_log(&s_log, "T19 status lines=%u running=%u not_listed=%u not_started=%u other=%u", lines, running,
                           not_listed, not_started, other);
             }
@@ -1076,6 +1130,122 @@ static void t19_plugin_status(void)
         }
     }
     t_end("T19");
+}
+
+// ---- T24: the probe's own kaiHEN plugin (plugin/main.c) ----
+//
+// The same services and reads from a program of its own. The plugin is copied to
+// the card by hand and never at boot: this trial arms it (one run), asks HEN to
+// start it and reads its file. HEN's plugin commands (libkaihen/protocol.h,
+// 100 and 101) are not in the released devkit's headers, so they are sent here.
+
+#ifdef __SWITCH2__
+#define PLUGIN_NAME       "boreale-probe"
+#define PLUGIN_NSO        PLUGINS_DIR "/" PLUGIN_NAME "/" PLUGIN_NAME ".nso"
+#define PLUGIN_WAIT_S     40
+#define HEN_RUN_ACTION    100
+#define HEN_ACTION_STATUS 101
+#define HEN_ACTION_START  1
+#define HEN_PHASE_DONE    3
+#define HEN_UNKNOWN       0x1ba0a
+
+static bool sd_exists(const char *path)
+{
+    FsDirEntryType type;
+    return s_sd.fs_open && R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, path, &type));
+}
+
+// The result on the card, into s_plugin; false when there is none to show.
+static bool plugin_read(void)
+{
+    static char text[PROBE_PLUGIN_FILE_MAX];
+    const size_t n = sd_read_text(PROBE_PLUGIN_RESULT, text, sizeof(text));
+    probe_plugin_parse(text, n, &s_plugin);
+    return s_plugin.present;
+}
+
+// Asks HEN to start the plugin. 0 once HEN accepted it and the action ended well.
+static Result plugin_start(void)
+{
+    Service ro, hen;
+    Result rc = kaihenGetRoSession(&ro);
+    if (R_FAILED(rc)) return rc;
+    rc = kaihenOpenHomebrewSession(&ro, &hen);
+    if (R_FAILED(rc)) return rc;
+    struct {
+        char name[64];
+        u32  action, reserved;
+    } in = {PLUGIN_NAME, HEN_ACTION_START, 0};
+    rc = serviceDispatchIn(&hen, HEN_RUN_ACTION, in);
+    probe_log(&s_log, "T24 RunPluginAction(start) rc=%s", RC(rc));
+    for (int i = 0; R_SUCCEEDED(rc) && i < PLUGIN_WAIT_S * 4; i++) {
+        struct {
+            u32    phase, stage;
+            Result result;
+            u32    outcome;
+            u64    process_id;
+        } st = {0};
+        const Result status_rc = serviceDispatchOut(&hen, HEN_ACTION_STATUS, st);
+        if (R_FAILED(status_rc)) {
+            probe_logl(&s_log, ProbeLevel_Warning, "T24 action status rc=%s", RC(status_rc));
+            break;
+        }
+        if (st.phase == HEN_PHASE_DONE) {
+            probe_log(&s_log, "T24 action finished stage=%u outcome=%u result=%s", (unsigned)st.stage, (unsigned)st.outcome, RC(st.result));
+            rc = st.result;
+            break;
+        }
+        svcSleepThread(250ULL * 1000000ULL);
+    }
+    serviceClose(&hen);
+    return rc;
+}
+#endif
+
+static void t24_plugin(void)
+{
+    t_begin("T24", "the boreale-probe plugin: services and reads from a program of its own");
+#ifdef __SWITCH2__
+    if (!sd_exists(PLUGIN_NSO)) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 no %s: copy the plugin to the card first", PLUGIN_NSO);
+        result("plugin not on the card");
+        t_end("T24");
+        return;
+    }
+    if (!sd_write_text(PROBE_PLUGIN_ARM, "1\n", 2)) {
+        probe_logl(&s_log, ProbeLevel_Error, "T24 could not write %s", PROBE_PLUGIN_ARM);
+        result("could not arm the plugin");
+        t_end("T24");
+        return;
+    }
+    const Result rc = plugin_start();
+    if (rc == HEN_UNKNOWN) {
+        // An older HEN: the request stays on the card, for its next start.
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 this kaiHEN cannot start a plugin from a homebrew. The request stays: "
+                   "remove flags/manual.flag and restart kaiHEN, then run T24 again");
+    }
+    // The plugin removes the request as it starts, then writes as it goes.
+    bool started = !sd_exists(PROBE_PLUGIN_ARM);
+    for (int i = 0; rc == 0 && i < PLUGIN_WAIT_S * 4; i++) {
+        started = !sd_exists(PROBE_PLUGIN_ARM);
+        if (started && plugin_read() && s_plugin.finished) break;
+        if (!started && i >= 20) break;   // 5 s and the request is still there
+        svcSleepThread(250ULL * 1000000ULL);
+    }
+    // A request nobody took is withdrawn, unless it waits for an older HEN's restart.
+    if (!started && rc != HEN_UNKNOWN) fsFsDeleteFile(&s_sd.fs, PROBE_PLUGIN_ARM);
+    // With an older HEN the result is the one of the last restart, if any.
+    s_have_plugin = (started || rc == HEN_UNKNOWN) && plugin_read();
+    if (!s_have_plugin) {
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 no result: started=%d rc=%s newer=%d", started ? 1 : 0, RC(rc), s_plugin.newer ? 1 : 0);
+        result(rc == HEN_UNKNOWN ? "restart kaiHEN to run it" : "no result (rc %s)", RC(rc));
+    } else {
+        probe_logl(&s_log, s_plugin.finished ? ProbeLevel_Info : ProbeLevel_Warning, "T24 result finished=%d crashed_in=\"%s\" skipped=%u",
+                   s_plugin.finished ? 1 : 0, s_plugin.crashed, (unsigned)s_plugin.skip_count);
+        result("%s%s", s_plugin.finished ? "read" : "stopped at ", s_plugin.finished ? "" : s_plugin.crashed);
+    }
+#endif
+    t_end("T24");
 }
 
 // ---- T20, T21: the HOME-button LED and the HOME-button block (lot OQ4 of plans/boreale/etude-oqb-updater-2026-12-20.md) ----
@@ -1337,7 +1507,7 @@ typedef void (*TestFn)(void);
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t20_led, t21_home_block, t22_link_open, t23_link_join,
+    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -1347,10 +1517,14 @@ static void run_selected(ProbeMask mask)
     s_t0 = armGetSystemTick();   // the run's clock starts with the run, not with the screen
     day_start();
     probe_log_init(&s_log, sd_write, &s_sd, day_ms);
+    mask = probe_mask_for(mask, s_host);
     probe_run_init(&s_run, mask);
-    memset(&s_facts, 0, sizeof(s_facts));
+    s_run.host = s_host;
+    probe_facts_init(&s_facts);
     s_have_run = false;
+    s_have_plugin = false;
     build_context();
+    s_facts.host = s_host;
     s_in_run = true;
     probe_log(&s_log, "Boreale probe %s (%s). Send this file and the report back.", PROBE_VERSION, PROBE_FLAVOR);
     probe_log(&s_log, "selected %u trials, ui=%s", probe_mask_count(mask), s_screen ? "screen" : "headless");
@@ -1399,15 +1573,23 @@ static void run_selected(ProbeMask mask)
     static char svc[3000];
     svc[0] = '\0';
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off)
-        probe_services_table(svc, sizeof(svc), s_services, PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64);
+        probe_services_table(svc, sizeof(svc), s_services, s_service_count);
     if (s_run.status[probe_test_index("T1")] != ProbeRun_Off) {
         s_facts.services = s_services;
-        s_facts.count    = PROBE_SERVICE_COUNT < 64 ? PROBE_SERVICE_COUNT : 64;
+        s_facts.count    = s_service_count;
     }
     s_have_run = true;
-    static char apps[PROBE_APPS_TEXT_MAX];
-    probe_apps_text(apps, sizeof(apps), &s_facts);
+    static char apps[PROBE_APPS_TEXT_MAX + 4096];
+    probe_apps_text(apps, PROBE_APPS_TEXT_MAX, &s_facts);
     probe_log_block(&s_log, "apps", apps);
+    if (s_have_plugin) {
+        probe_plugin_facts(&s_plugin, &s_plugin_facts);
+        static char side[4096];
+        probe_plugin_compare(side, sizeof(side), &s_facts, &s_plugin);
+        probe_log_block(&s_log, "plugin", side);
+        const size_t used = strlen(apps);
+        snprintf(apps + used, sizeof(apps) - used, "\n%s", side);
+    }
     const size_t rn = probe_report(report, sizeof(report), PROBE_FLAVOR, PROBE_VERSION, s_context, svc, apps, &s_run, s_log.lines);
     probe_logl(&s_log, ProbeLevel_Verbose, "report %u bytes", (unsigned)rn);
     if (!sd_write_text(REPORT_PATH, report, rn)) probe_logl(&s_log, ProbeLevel_Warning, "the report could not be written (%s)", REPORT_PATH);
@@ -1663,11 +1845,109 @@ static ProbeTab view_about(void)
     return view_scroll(ProbeTab_About, text);
 }
 
+// ---- two reports ----
+
+static char       s_report_file[PROBE_REPORT_FILE_MAX + 1];
+static ProbeParsed s_parsed[2];
+
+static size_t report_read(const char *name)
+{
+    char path[160];
+    snprintf(path, sizeof(path), LOG_DIR "/%.63s", name);
+    return sd_read_text(path, s_report_file, sizeof(s_report_file));
+}
+
+// Every report on the card, the newest first. Files only: no service is asked.
+static void reports_read(void)
+{
+    memset(&s_reports, 0, sizeof(s_reports));
+    if (!s_sd.fs_open) return;
+    FsDir dir;
+    if (R_FAILED(fsFsOpenDirectory(&s_sd.fs, LOG_DIR, FsDirOpenMode_ReadFiles, &dir))) return;
+    for (;;) {
+        static FsDirectoryEntry entries[16];
+        s64 got = 0;
+        if (R_FAILED(fsDirRead(&dir, &got, 16, entries)) || got <= 0) break;
+        for (s64 i = 0; i < got; i++) {
+            if (!probe_list_is_report(entries[i].name)) continue;
+            const size_t len = report_read(entries[i].name);
+            probe_list_add(&s_reports, entries[i].name, s_report_file, len, &s_parsed[0]);
+        }
+    }
+    fsDirClose(&dir);
+    probe_list_sort(&s_reports);
+}
+
+// Both files again, the older on the left. False when one is no longer readable.
+static bool reports_compare(size_t first, size_t second)
+{
+    const size_t pick[2] = {first, second};
+    for (int i = 0; i < 2; i++) {
+        s_sides[i] = s_reports.items[pick[i]];
+        const size_t len = report_read(s_sides[i].name);
+        if (probe_report_parse(&s_parsed[i], s_report_file, len) != ProbeFile_Ok) return false;
+    }
+    int a = probe_parsed_newer(&s_parsed[0], &s_parsed[1]) ? 1 : 0;
+    probe_compare(&s_diff, &s_parsed[a], &s_parsed[!a]);
+    if (a) {
+        const ProbeListed t = s_sides[0];
+        s_sides[0] = s_sides[1];
+        s_sides[1] = t;
+    }
+    return true;
+}
+
+static ProbeTab view_compare(void)
+{
+    reports_read();
+    s_view.cursor_report = 0;
+    s_view.picked = -1;
+    bool shown = false;   // the comparison is on screen
+    for (;;) {
+        s_view.scene = shown ? Scene_Compare : Scene_Reports;
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing) return ProbeTab_Trials;
+        if (k == PKey_L || k == PKey_R) return tab_beside(ProbeTab_Compare, k);
+        if (shown) {
+            if (k == PKey_B) {
+                shown = false;
+                s_view.picked = -1;
+            } else if (k == PKey_Up && s_view.first) s_view.first--;
+            else if (k == PKey_Down && s_view.first + PROBE_VIEW_COMPARE_ROWS < s_view.lines) s_view.first++;
+            continue;
+        }
+        const size_t n = s_reports.count;
+        if (k == PKey_B) {
+            if (s_view.picked < 0) return ProbeTab_Trials;
+            s_view.picked = -1;
+        } else if (k == PKey_X) {
+            reports_read();
+            s_view.cursor_report = 0;
+            s_view.picked = -1;
+        } else if (k == PKey_Up && n) s_view.cursor_report = (s_view.cursor_report + n - 1) % n;
+        else if (k == PKey_Down && n) s_view.cursor_report = (s_view.cursor_report + 1) % n;
+        else if (k == PKey_A && n && s_reports.items[s_view.cursor_report].kind == ProbeFile_Ok) {
+            if (s_view.picked < 0) s_view.picked = (int)s_view.cursor_report;
+            else if ((size_t)s_view.picked == s_view.cursor_report) s_view.picked = -1;
+            else if (reports_compare((size_t)s_view.picked, s_view.cursor_report)) {
+                shown = true;
+                s_view.first = 0;
+            } else {
+                reports_read();
+                s_view.cursor_report = 0;
+                s_view.picked = -1;
+            }
+        }
+    }
+}
+
 // The other tabs, until the person comes back to the trials.
 static void tabs(ProbeTab tab)
 {
     while (tab != ProbeTab_Trials && !s_closing)
-        tab = tab == ProbeTab_Apps ? view_apps() : tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() : view_about();
+        tab = tab == ProbeTab_Apps ? view_apps() : tab == ProbeTab_Journal ? view_journal() : tab == ProbeTab_Report ? view_report() :
+              tab == ProbeTab_Compare ? view_compare() : view_about();
 }
 
 // The highlight glides to the cursor's row.
@@ -1687,7 +1967,7 @@ static void glide(void)
 // The list. Returns the mask to run, or 0 to leave.
 static ProbeMask menu(const char *notice, ProbeMask start)
 {
-    s_view.mask   = start;
+    s_view.mask   = probe_mask_for(start, s_host);
     s_view.cursor = 0;
     s_view.focus  = 0.0f;
     s_view.notice = notice;
@@ -1696,10 +1976,22 @@ static ProbeMask menu(const char *notice, ProbeMask start)
         present(false);
         const PKey k = wait_key();
         switch (k) {
-        case PKey_Up:   s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1; glide(); break;
-        case PKey_Down: s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0; glide(); break;
-        case PKey_X:    s_view.mask = probe_mask_defaults(); break;
-        case PKey_Y:    s_view.mask = (s_view.mask & probe_mask_reads()) == probe_mask_reads() ? probe_mask_defaults() : probe_mask_reads(); break;
+        case PKey_Up:
+            do s_view.cursor = s_view.cursor ? s_view.cursor - 1 : PROBE_TEST_COUNT - 1;
+            while (!probe_test_applies(s_view.cursor, s_host));
+            glide();
+            break;
+        case PKey_Down:
+            do s_view.cursor = s_view.cursor + 1 < PROBE_TEST_COUNT ? s_view.cursor + 1 : 0;
+            while (!probe_test_applies(s_view.cursor, s_host));
+            glide();
+            break;
+        case PKey_X:    s_view.mask = probe_mask_for(probe_mask_defaults(), s_host); break;
+        case PKey_Y: {
+            const ProbeMask reads = probe_mask_for(probe_mask_reads(), s_host);
+            s_view.mask = (s_view.mask & reads) == reads ? probe_mask_for(probe_mask_defaults(), s_host) : reads;
+            break;
+        }
         case PKey_A:
             if (probe_test_acts(s_view.cursor) && !probe_mask_has(s_view.mask, s_view.cursor)) {
                 s_view.scene = Scene_Confirm;   // a trial that acts is ticked only after this
@@ -1738,6 +2030,7 @@ int main(void)
         const size_t n = sd_read_text(CONF_PATH, text, sizeof(text));
         probe_conf_parse(&s_conf, n ? text : NULL, n);
     }
+    s_host = probe_host();
     // A run that did not come back: blame it, and start from what it had left.
     char fell_step[PROBE_STEP_MAX];
     const size_t fell = state_load(fell_step);

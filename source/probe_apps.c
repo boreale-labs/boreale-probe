@@ -30,8 +30,7 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, -1,  true,  NULL},
     {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   -1,                  false, "no trial reads the album"},
     {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   -1,                  true,  NULL},
-    {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false,
-     "the agent (a sysmodule) is not started"},
+    {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false, NULL},
     {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, -1, false, "no trial uses the network"},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     -1,                  false, "no trial reads them"},
@@ -43,6 +42,38 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PK, "pulka.comm",               "Follow the communication restriction", {PCTL_ANY}, ProbeFact_PctlRead, false, NULL},
 };
 const size_t PROBE_FEATURE_COUNT = sizeof(PROBE_FEATURES) / sizeof(PROBE_FEATURES[0]);
+
+void probe_facts_init(ProbeFacts *facts)
+{
+    memset(facts, 0, sizeof(*facts));
+    facts->plugins_running = facts->plugins_stopped = -1;
+}
+
+// The one part that runs without the app: an Atmosphère module on Switch 1, a
+// kaiHEN plugin on Switch 2.
+static bool is_background(const ProbeFeature *feature) { return !strcmp(feature->key, "playguard.agent"); }
+
+static const char *host_name(ProbeHost host)
+{
+    return host == ProbeHost_KaiHen ? "kaiHEN" : host == ProbeHost_Atmosphere ? "Atmosphère" : NULL;
+}
+
+void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
+{
+    if (!out || !cap) return;
+    if (facts->host == ProbeHost_Atmosphere) {
+        snprintf(out, cap, "Switch 1 under Atmosphère");
+    } else if (facts->host != ProbeHost_KaiHen) {
+        snprintf(out, cap, "System software not identified");
+    } else if (facts->plugins_running < 0) {
+        snprintf(out, cap, "Switch 2 under kaiHEN, plugins not read (T19)");
+    } else {
+        const int n = snprintf(out, cap, "Switch 2 under kaiHEN, %d plugin%s running", facts->plugins_running,
+                               facts->plugins_running == 1 ? "" : "s");
+        if (facts->plugins_stopped > 0 && n > 0 && (size_t)n < cap)
+            snprintf(out + n, cap - (size_t)n, ", %d not started", facts->plugins_stopped);
+    }
+}
 
 static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14"};
 
@@ -101,10 +132,22 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     char names[64];
     const ProbeRead *read = feature->read >= 0 ? &facts->reads[feature->read] : NULL;
     const char *trial = feature->read >= 0 ? FACT_TRIAL[feature->read] : "";
+    const char *host = host_name(facts->host);
+
+    // Under kaiHEN the background part would be a plugin: this program's
+    // services are not a plugin's, so nothing seen here decides it.
+    if (is_background(feature) && !facts->from_plugin && facts->host == ProbeHost_KaiHen) {
+        if (facts->plugins_running > 0)
+            say(why, cap, "needs a kaiHEN plugin, not built (%d plugin%s run here)", facts->plugins_running,
+                facts->plugins_running == 1 ? "" : "s");
+        else say(why, cap, "needs a kaiHEN plugin, not built yet");
+        return ProbeCan_NotMeasured;
+    }
 
     for (size_t i = 0; i < PROBE_NEEDS_MAX && feature->needs[i]; i++) {
         if (need_state(feature->needs[i], facts, names, sizeof(names)) == Need_Refused) {
-            say(why, cap, "%s refused", names);
+            if (host) say(why, cap, "%s refused under %s", names, host);
+            else say(why, cap, "%s refused", names);
             return ProbeCan_No;
         }
     }
@@ -133,6 +176,7 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     }
     if (read && read->state == ProbeRead_NotTried) say(why, cap, "%s did not run", trial);
     else if (feature->writes) say(why, cap, "the probe does not try this write");
+    else if (is_background(feature)) say(why, cap, "the agent, an Atmosphère module, is not started");
     else say(why, cap, "%s", feature->untried ? feature->untried : "no trial tries it");
     return ProbeCan_NotMeasured;
 }
@@ -171,6 +215,10 @@ size_t probe_apps_text(char *out, size_t cap, const ProbeFacts *facts)
     if (!out || !cap) return 0;
     out[0] = '\0';
     size_t len = 0;
+    char where[PROBE_WHY_MAX];
+    probe_platform_line(facts, where, sizeof(where));
+    put(out, cap, &len, "platform=%s: %s\n",
+        facts->host == ProbeHost_KaiHen ? "kaihen" : facts->host == ProbeHost_Atmosphere ? "atmosphere" : "unknown", where);
     for (int app = 0; app < ProbeProduct_Count; app++) {
         unsigned counts[3];
         probe_apps_count(facts, (ProbeProduct)app, counts);

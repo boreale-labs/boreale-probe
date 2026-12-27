@@ -184,8 +184,8 @@ static void resources(void)
     svcGetInfo(&priorities, InfoType_PriorityMask, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
-    line("info:cores=0x%llX priorities=0x%llX", (unsigned long long)cores, (unsigned long long)priorities);
-    line("info:memory=%llu used=%llu", (unsigned long long)total, (unsigned long long)used);
+    line("info:resources=cores=0x%llX priorities=0x%llX memory=%llu used=%llu", (unsigned long long)cores,
+         (unsigned long long)priorities, (unsigned long long)total, (unsigned long long)used);
 }
 
 // Which game pm:dmnt says runs: kaiHEN's own answer to plugins is not in the
@@ -200,7 +200,7 @@ static void running_application(void)
         if (R_SUCCEEDED(rc)) rc = pmdmntGetProgramId(&program, pid);
         pmdmntExit();
     }
-    line("info:app-pm=%016llX rc=0x%08X", (unsigned long long)program, (unsigned)rc);
+    line("info:running-app=%016llX rc=0x%08X", (unsigned long long)program, (unsigned)rc);
 }
 
 // The firmware set:sys reports, which every libnx version gate is checked against.

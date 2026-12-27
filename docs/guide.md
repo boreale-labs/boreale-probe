@@ -6,7 +6,7 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It is **read only**, except for the four trials marked `acts`. T20 and T21 light
+It is **read only**, except for the five trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
 wireless link with a second console. Each one always undoes what it did, is never
@@ -23,9 +23,9 @@ meanwhile). Copy `boreale-probe.nro` (Switch) or `boreale-probe-switch2.nro` (Sw
 loads NROs).
 
 The screen is the apps' Horizon at night: their landscape (aurora, mountains,
-lake, pines) under dark glass panels. Five tabs, gone round with **L** and **R**
+lake, pines) under dark glass panels. Six tabs, gone round with **L** and **R**
 as in the apps: **Trials**, **Apps** (below), **Journal**, **Report** (the last one, and where the
-last run stood) and **About**. During a run it shows the timed log as it comes,
+last run stood), **Compare** (two reports, below) and **About**. During a run it shows the timed log as it comes,
 the trial in progress and a progress bar.
 
 | Key | Trials | While it runs | Finished |
@@ -52,10 +52,94 @@ it reads what the trials found.
 | `impossible` | every service that leads to it was refused (T1), or the trial that reads it failed |
 | `not measured` | the trial did not run or was skipped, T1 does not try the service (`ncm`), or it is a write: the probe makes none |
 
+The list starts with where the run was: **Switch 1 under Atmosphère**, or
+**Switch 2 under kaiHEN** with the plugins T19 found running and not started
+(`platform=kaihen: ...` in the report). The reasons follow it:
+
+- The part that runs without the app (Home Assistant in the background) is an
+  Atmosphère module on Switch 1 and would be a kaiHEN plugin on Switch 2. No
+  such plugin exists, and what this program may open does not say what a plugin
+  may: on Switch 2 the line stays `not measured`.
+- kaiHEN does not survive a restart: start it again before a run.
+
+Each console is only offered what it has. Under Atmosphère the list has no
+T18 nor T19 (both are about kaiHEN), T1 does not try `ldr:ro` (kaiHEN's
+session hides behind it), and nothing is read under `/kaihen`. Under kaiHEN
+nothing looks for Atmosphère.
+
 A service that opens is never enough for `possible`. It is what the console
 lets a program do, not what each app supports: PlayGuard does not support the
 Switch 2 yet. The tab shows the runs made since the probe started; before that,
 the report keeps the last one.
+
+### Comparing two reports
+
+The **Compare** tab lists the reports of `/config/boreale/probe/` (every file
+ending in `.report.txt`), the newest first. **A** chooses one, then a second: the
+screen shows only what differs, the older report as **A** and the newer as **B**.
+It reads the two files and nothing else: no trial runs and no service is asked.
+
+| Shown | What |
+|---|---|
+| For PlayGuard and Pulka | a function that is `possible` on one and `impossible` on the other |
+| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, the system software (Atmosphère, or kaiHEN and its plugins), kaiHEN's description |
+| Services | a service open on one, refused on the other, or refused with another code |
+| Trials | another state (`ok`, `WARN`, `FAIL`) or another verdict |
+| Measured on one side only | a trial, service or function that one report did not measure: not a difference |
+
+Times, durations and line counts are not compared. To compare two consoles, copy
+the report of one into the folder of the other's card. Give the copy its own name
+(`other.report.txt`): the console overwrites its own `probe-<flavor>.report.txt`
+and only keeps its five newest dated ones. A report from an older probe is
+compared on what it has; a file that is not a report, is cut short or comes from
+a newer probe is listed with that reason and cannot be chosen.
+
+| Key | List | Comparison |
+|---|---|---|
+| Up / Down | move | scroll |
+| A | choose (again: unchoose) | |
+| X | read the card again | |
+| B | choose again, or back to the trials | back to the list |
+| L / R | previous / next tab | previous / next tab |
+
+## The kaiHEN plugin (Switch 2)
+
+Part of what the apps want (Home Assistant in the background) would run as a
+kaiHEN plugin, not as an app. The probe has one of its own, to ask the same
+questions from there. It is a separate download
+(`boreale-probe-plugin-switch2.zip` of a release, or the `-plugin` files of a run
+of CI), and nothing installs it for you.
+
+It opens and closes each service and makes the reads (parental controls, play
+timer, play log, installed applications, content database, network state), writes
+`config/boreale/probe/plugin-switch2.txt` and stops: nothing stays running. It
+changes no setting, opens no connection and writes no serial number, account,
+PIN or game name.
+
+**Try the probe alone first.** Then:
+
+1. Unzip onto the root of the SD card. You get
+   `kaihen/plugins/boreale-probe/` with `boreale-probe.nso`, `toolbox.json` and
+   `flags/manual.flag` (kaiHEN does not start a plugin with that flag at boot).
+2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
+3. The **Apps** tab shows each function from the app and, on a chip, from the
+   plugin. The report ends with the same, side by side.
+
+The plugin runs only when `config/boreale/probe/plugin-switch2.go` is there and
+removes that file before anything else, so one request is one run. A step that
+once did not come back is written down and never tried again; delete
+`plugin-switch2.txt` to try it again.
+
+An older kaiHEN cannot start a plugin from a homebrew, and T24 says so. The
+request then stays on the card: remove `flags/manual.flag`, restart kaiHEN, run
+T24 again, then put the flag back.
+
+**Risk.** Untried on a console. A plugin that faults can freeze the console or
+raise an error screen: hold the power button to restart it. kaiHEN does not
+come back by itself after a restart.
+
+**To remove it**, delete `kaihen/plugins/boreale-probe/` and
+`config/boreale/probe/plugin-switch2.go`, if there, then restart the console.
 
 ### The journal
 
@@ -176,7 +260,7 @@ Neither trial has been run on a console yet.
 None of these trials has been run on a Switch 2 yet. For **T17**, start the probe
 from the album (or from a game that loads NROs) with a game suspended behind it,
 then again from the Home menu: the two runs say whether the sources agree and
-what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, run the probe, then delete the folder.
+what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, start kaiHEN again, run the probe, then delete the folder.
 
 ### Running T20 and T21 (HOME-button LED and block)
 
@@ -204,8 +288,8 @@ OQ4 of workbench#1190; the probe lived there then): the build is checked by CI, 
 ## The log and the report
 
 `sdmc:/config/boreale/probe/probe-<switch1|switch2>.report.txt` is the short
-summary to paste in workbench#1048: under the title, what the console was when
-the run began (`utc=`, `hos=` with `mode=handheld|docked`, and kaiHEN's own
+summary to paste in workbench#1048: under the title, the report's `schema=1`, what the console was when
+the run began (`utc=`, `hos=` with `mode=handheld|docked`, `firmware=` from `set:sys`, and kaiHEN's own
 `/kaihen/system.json` on one line when the card has it), then one row per trial
 (state, errors/warnings, milliseconds, verdict), when T1 ran a table of the
 services it tried (open, refused with the code, or skipped) with what each is for

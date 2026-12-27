@@ -475,6 +475,7 @@ static void test_run(void)
 
 #include "probe_scene.h"
 #include "probe_view.h"
+#include "third_party/quirc/quirc.h"
 
 static unsigned long hash_canvas(const Canvas *c)
 {
@@ -523,6 +524,90 @@ static unsigned char *read_file(const char *path, size_t *size)
     return b;
 }
 
+// The QR code in a drawn frame, read as a camera would.
+static bool read_qr(const Canvas *c, char *out, size_t cap)
+{
+    struct quirc *q = quirc_new();
+    REQUIRE(q && quirc_resize(q, c->width, c->height) == 0);
+    uint8_t *grey = quirc_begin(q, NULL, NULL);
+    for (int y = 0; y < c->height; y++)
+        for (int x = 0; x < c->width; x++) {
+            const uint32_t p = c->pixels[y * c->stride + x];
+            grey[y * c->width + x] = (uint8_t)(((p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29) >> 8);
+        }
+    quirc_end(q);
+    bool found = false;
+    for (int i = 0; i < quirc_count(q) && !found; i++) {
+        static struct quirc_code code;
+        static struct quirc_data data;
+        quirc_extract(q, i, &code);
+        if (quirc_decode(&code, &data) != QUIRC_SUCCESS || (size_t)data.payload_len >= cap) continue;
+        memcpy(out, data.payload, (size_t)data.payload_len);
+        out[data.payload_len] = '\0';
+        found = true;
+    }
+    quirc_destroy(q);
+    return found;
+}
+
+// A report as the probe writes it, with `services` refused ones to make it long.
+static size_t share_report(char *out, size_t cap, int services)
+{
+    static ProbeRun run;
+    probe_run_init(&run, probe_mask_defaults());
+    for (size_t i = 0; i < PROBE_TEST_COUNT; i++) run.status[i] = ProbeRun_Ok;
+    run.host = ProbeHost_KaiHen;
+    run.status[probe_test_index("T2")] = ProbeRun_Fail;
+    snprintf(run.result[probe_test_index("T2")], sizeof(run.result[0]), "NO-GO rc=0x00000415 (2021-0002)");
+    snprintf(run.result[probe_test_index("T3")], sizeof(run.result[0]), "24 events, newest SECRET-GAME 2026-12-20");
+    static char svc[4096];
+    svc[0] = '\0';
+    for (int i = 0; i < services; i++)
+        snprintf(svc + strlen(svc), sizeof(svc) - strlen(svc), "  svc%02d       refused 0x00000415 (2021-0002)\n", i);
+    const char *context = "utc=20261227-010203\nhos=23.6.0 mode=handheld\nfirmware=23.6.0\nkaihen/system.json={\"note\":\"SECRET-HEN\"}\n";
+    const char *apps = "platform=kaihen: Switch 2 under kaiHEN, 4 plugins running\n"
+                       "  playguard.play_log      impossible\n  playguard.timer         possible\n  pulka.download          not measured\n";
+    return probe_report(out, cap, "switch2", "1.2.3", context, svc, apps, &run, 10);
+}
+
+static void test_share(Canvas *c, Font *font, const char *sfx)
+{
+    static char text[PROBE_REPORT_FILE_MAX + 1];
+    static ProbeParsed parsed;
+    static ProbeShare share;
+    for (int pass = 0; pass < 2; pass++) {
+        const size_t n = share_report(text, sizeof(text), pass ? 60 : 4);
+        CHECK(probe_report_parse(&parsed, text, n) == ProbeFile_Ok);
+        probe_share_build(&share, &parsed);
+        CHECK(pass ? share.count > 1 : share.count == 1);
+        CHECK(!share.cut);
+        for (size_t i = 0; i < share.count; i++) {
+            CHECK(strlen(share.page[i]) <= PROBE_SHARE_PAGE_MAX);
+            CHECK(!strstr(share.page[i], "SECRET"));   // no free text of a trial, nothing of system.json
+            probe_view_share(c, font, "switch2", "1.2.3", &share, i);
+            static char got[2048];
+            CHECK(read_qr(c, got, sizeof(got)));
+            CHECK(!strcmp(got, share.page[i]));
+            char name[64];
+            snprintf(name, sizeof(name), "share%d-%u%s", pass + 1, (unsigned)i + 1, sfx);
+            save_ppm(c, name);
+        }
+        if (!pass) {
+            CHECK(strstr(share.page[0], "firmware 23.6.0, handheld\n"));
+            CHECK(strstr(share.page[0], "PlayGuard: 1 possible, 1 impossible, 0 not measured\n no: play_log\n"));
+            CHECK(strstr(share.page[0], " T2 FAIL NO-GO 0x00000415 2021-0002\n"));
+            CHECK(strstr(share.page[0], "svc03 0x00000415 2021-0002"));
+        }
+    }
+    // Not a whole report: no code, and the screen says so.
+    CHECK(probe_report_parse(&parsed, "nothing", 7) != ProbeFile_Ok);
+    probe_share_build(&share, &parsed);
+    CHECK(share.count == 0);
+    probe_view_share(c, font, "switch2", "1.2.3", &share, 0);
+    char got[64];
+    CHECK(!read_qr(c, got, sizeof(got)));
+}
+
 static void test_view(void)
 {
     // A face is needed to measure and draw text: any TrueType file will do (the
@@ -547,6 +632,7 @@ static void test_view(void)
         const char *sfx = pass ? "-1080" : "";
         char name[64];
 
+        test_share(&c, &font, sfx);
         probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T22"), (float)probe_test_index("T22"), "No saved selection yet: the defaults are ticked.");
         CHECK(px[0] != 0 && px[(h / 2) * w + w / 2] != 0);   // the page is painted
         const unsigned long menu_hash = hash_canvas(&c);

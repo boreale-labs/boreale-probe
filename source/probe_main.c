@@ -151,7 +151,7 @@ typedef struct {
     u32         width, height;
 } Display;
 
-typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line, Scene_Reports, Scene_Compare } Scene;
+typedef enum { Scene_Menu, Scene_Confirm, Scene_Run, Scene_Done, Scene_Apps, Scene_Text, Scene_Journal, Scene_Picker, Scene_Line, Scene_Reports, Scene_Compare, Scene_Share } Scene;
 
 static Display s_display;
 static const char *s_self;   // this .nro, from argv[0]
@@ -170,6 +170,8 @@ static struct {
     size_t      cursor_report;
     const ProbeUpdateView *update;   // the update dialog over the screen
     int         picked;  // the first report chosen, -1 for none
+    const ProbeShare *share;   // Scene_Share: the report as QR codes
+    size_t      share_page;
 } s_view;
 
 // Two reports side by side (probe_compare.h).
@@ -276,6 +278,9 @@ static void present(bool finished)
             probe_view_picker(&canvas, &s_font, s_journal.pick_title, s_journal.pick_options, s_journal.pick_count, s_journal.pick_cursor);
         if (s_view.scene == Scene_Line && s_journal.cursor < s_journal.log.shown_count)
             probe_view_line(&canvas, &s_font, &s_journal.log.lines[s_journal.log.shown[s_journal.cursor]]);
+        break;
+    case Scene_Share:
+        probe_view_share(&canvas, &s_font, PROBE_FLAVOR, PROBE_VERSION, s_view.share, s_view.share_page);
         break;
     case Scene_Menu:
     case Scene_Confirm:
@@ -2219,6 +2224,28 @@ static ProbeTab view_apps(void)
     }
 }
 
+// The newest report as QR codes, until B.
+static void view_share(void)
+{
+    static ProbeShare share;
+    static ProbeParsed parsed;
+    static char text[PROBE_REPORT_FILE_MAX + 1];
+    const size_t n = sd_read_text(REPORT_PATH, text, sizeof(text));
+    probe_report_parse(&parsed, text, n);
+    probe_share_build(&share, &parsed);
+    s_view.share = &share;
+    s_view.share_page = 0;
+    s_view.scene = Scene_Share;
+    for (;;) {
+        present(false);
+        const PKey k = wait_key();
+        if (s_closing || k == PKey_B) break;
+        if (k == PKey_Left && s_view.share_page) s_view.share_page--;
+        else if (k == PKey_Right && s_view.share_page + 1 < share.count) s_view.share_page++;
+    }
+    s_view.scene = Scene_Text;
+}
+
 // Scrolls a text tab until the person leaves it.
 static ProbeTab view_scroll(ProbeTab tab, const char *text)
 {
@@ -2231,7 +2258,8 @@ static ProbeTab view_scroll(ProbeTab tab, const char *text)
         const PKey k = wait_key();
         if (s_closing || k == PKey_B) return ProbeTab_Trials;
         if (k == PKey_L || k == PKey_R) return tab_beside(tab, k);
-        if (k == PKey_Up && s_view.first) s_view.first--;
+        if (k == PKey_Y && tab == ProbeTab_Report) view_share();
+        else if (k == PKey_Up && s_view.first) s_view.first--;
         else if (k == PKey_Down && s_view.first + PROBE_VIEW_TEXT_ROWS < s_view.lines) s_view.first++;
     }
 }

@@ -30,12 +30,12 @@ PG            := $(LINK)/modules/playguard
 
 TARGET   := boreale-probe
 CFILES   := probe_main.c probe_ldn.c probe_link.c probe_text.c probe_menu.c probe_view.c probe_gfx.c probe_font.c \
-            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_pctl.c probe_pctl_nx.c probe_compare.c probe_display.c probe_gpu.c probe_update.c probe_net.c probe_nettest.c probe_netcheck.c probe_sd.c bl_kv.c \
+            probe_scene.c probe_journal.c probe_apps.c probe_plugin.c probe_pctl.c probe_pctl_nx.c probe_compare.c probe_display.c probe_gpu.c probe_update.c probe_net.c probe_nettest.c probe_netcheck.c probe_sd.c probe_share.c qrcodegen.c bl_kv.c \
             bl_jread.c bl_link_conf.c bl_net.c bl_tls.c mqtt_client.c mqtt_packet.c \
             pctl_ops.c pctl_dump.c pure.c fw_compat.c rescue.c time_ops.c \
             write_guard.c sysinfo.c sys_platform.c nacp.c nacp_read.c \
             bl_log.c bl_trace.c
-VPATH    := source $(PG)/core $(KIT)/core $(LINK)/source
+VPATH    := source source/third_party $(PG)/core $(KIT)/core $(LINK)/source
 INCLUDES := -Isource -I$(KIT) -I$(KIT)/core -I$(PG) -I$(PG)/core -I$(LINK)/source
 
 PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-

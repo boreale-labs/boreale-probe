@@ -43,6 +43,7 @@ There is no release yet. Until then, the `.nro` files of a run of [CI](https://g
 - A log written line by line, in the format of the Boréale journals, and a short report.
 - On the console: a journal like the apps', with its five levels and a filter by trial, and the last report.
 - For PlayGuard and Pulka, function by function: what this console would let them do (possible, impossible or not measured, with the reason), on the screen and in the report.
+- The report as a QR code (**Y** on the Report tab): a short plain text any phone camera reads, with nothing sent from the console.
 - A trial that froze or closed the program is left out at the next start.
 - Updates itself from the About tab, after checking the download. Offline by default: the Internet is used only when you ask (an update or the network trial), or once a day if you turn the update check on.
 

@@ -748,8 +748,70 @@ size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const cha
     hint(canvas, font, &x, FOOT_Y, "Up Down", "scroll");
     hint(canvas, font, &x, FOOT_Y, "B", "back");
     if (tab == ProbeTab_About) hint(canvas, font, &x, FOOT_Y, "A", "updates");
+    if (tab == ProbeTab_Report && total) hint(canvas, font, &x, FOOT_Y, "Y", "QR code");
     char pos[64];
     snprintf(pos, sizeof(pos), "lines %u-%u of %u", (unsigned)(total ? first + 1 : 0), (unsigned)(first + row), (unsigned)total);
     right(canvas, font, PAGE_W - 40, FOOT_Y + 4, pos, 14, C_TEXT);
     return total;
+}
+
+// ---- the report as a QR code ----
+
+#define QR_SIDE  540   // the white square, quiet zone included
+#define QR_QUIET 4
+
+void probe_view_share(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeShare *share, size_t page)
+{
+    Font *title = title_font(font);
+    frame_begin(canvas);
+    header(canvas, font, flavor, version, "Last run", C_BLUE, ProbeTab_Report);
+
+    uint8_t qr[PROBE_SHARE_QR_LEN];
+    const bool drawn = share && page < share->count && probe_share_encode(share->page[page], qr);
+    const int gx = 40, gy = TOP;
+    if (drawn) {
+        const int size = qrcodegen_getSize(qr);
+        const int module = QR_SIDE / (size + 2 * QR_QUIET);
+        const int white = module * (size + 2 * QR_QUIET);
+        const int x0 = gx + (QR_SIDE - white) / 2, y0 = gy + (QR_SIDE - white) / 2;
+        gfx_round_rect(canvas, gx, gy, QR_SIDE, QR_SIDE, 20, rgba(255, 255, 255, 255));
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                if (qrcodegen_getModule(qr, x, y))
+                    gfx_rect(canvas, x0 + (x + QR_QUIET) * module, y0 + (y + QR_QUIET) * module, module, module, rgba(0, 0, 0, 255));
+    } else {
+        gfx_glass(canvas, gx, gy, QR_SIDE, QR_SIDE, 20, C_GLASS, C_EDGE);
+    }
+
+    const int px = gx + QR_SIDE + 16, pw = PAGE_W - 40 - px;
+    gfx_glass(canvas, px, gy, pw, QR_SIDE, 20, C_GLASS, C_EDGE);
+    const int tx = px + 28, tw = pw - 56;
+    if (drawn) {
+        say(canvas, title, tx, gy + 24, "Scan it with your phone", 26, C_TEXT);
+        int y = wrapped(canvas, font, tx, gy + 70, tw,
+                        "Any camera app reads it: it is plain text. Nothing is sent anywhere, the console stays offline.", 16, C_MUTED);
+        y += 14;
+        say(canvas, title, tx, y, "In the code", 17, C_TEAL);
+        y = wrapped(canvas, font, tx, y + 30, tw,
+                    "The console and its firmware, what PlayGuard and Pulka could do, each trial's state, the result codes and the measures.",
+                    15, C_TEXT);
+        y += 14;
+        say(canvas, title, tx, y, "Not in it", 17, C_AMBER);
+        wrapped(canvas, font, tx, y + 30, tw,
+                "No play time, game, name or address. For the whole report and its log, copy the files from the SD card.", 15, C_TEXT);
+        if (share->count > 1) {
+            char pos[32];
+            snprintf(pos, sizeof(pos), "Code %u of %u", (unsigned)page + 1, (unsigned)share->count);
+            say(canvas, title, tx, gy + QR_SIDE - 88, pos, 30, C_TEXT);
+            say(canvas, font, tx, gy + QR_SIDE - 44, share->cut ? "Too long: the end is left out." : "Scan them all, in any order.", 14,
+                share->cut ? C_AMBER : C_MUTED);
+        }
+    } else {
+        say(canvas, title, tx, gy + 24, "No code to show", 26, C_AMBER);
+        wrapped(canvas, font, tx, gy + 70, tw, "The report on the SD card is missing or not whole. Run the probe again.", 16, C_TEXT);
+    }
+    foot(canvas);
+    int x = 40;
+    if (share && share->count > 1) hint(canvas, font, &x, FOOT_Y, "Left Right", "other code");
+    hint(canvas, font, &x, FOOT_Y, "B", "back to the report");
 }

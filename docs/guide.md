@@ -444,6 +444,21 @@ last game it saw start (an older HEN answers with a result code instead).
 Both builds carry the usual homebrew facts for the launcher (name, author, version in the NACP, and `icon.jpg`), and the screen shows the logo and an About tab. The Report tab reads the newest report on the console, with where the
 last run stood (`probe.run`).
 
+## The report as a QR code
+
+On the **Report** tab, **Y** shows the report on the card as a QR code to scan
+with a phone's camera. It is plain text, so any camera app reads it: nothing to
+install, no page to open, and the console sends nothing anywhere. It is a short
+version of the report: the probe's version, the date, the console and its
+firmware, what PlayGuard and Pulka could do, each trial's state, the result
+codes (of trials and refused services) and the measures (memory, network, SD
+card). The text of the verdicts stays out (play time, games), as does kaiHEN's
+`system.json`.
+
+A long report takes more than one code: **Left** and **Right** turn them, and
+each one starts with its number. The whole report and the log are still the
+files below.
+
 ## What to send back
 
 From `sdmc:/config/boreale/probe/`: `probe-<flavor>.report.txt`,

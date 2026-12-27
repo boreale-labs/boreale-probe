@@ -9,7 +9,7 @@ INC     := -I. -I../source -I$(LINK)/source
 
 probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
                   ../source/probe_font.c ../source/probe_scene.c ../source/probe_journal.c \
-                  ../source/probe_apps.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c \
+                  ../source/probe_apps.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c ../source/probe_share.c ../source/third_party/qrcodegen.c \
                   $(LINK)/source/bl_jread.c $(LINK)/source/bl_link_conf.c \
                   ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c
@@ -20,8 +20,17 @@ TESTS          := probe probe_link probe_update
 test: $(addprefix $(OUT)/,$(TESTS))
 	@set -e; for t in $^; do $$t; done
 
-$(OUT)/%: FORCE
+# quirc reads the drawn QR codes back: third-party, so built without our warnings.
+QUIRC      := $(addprefix third_party/quirc/,quirc.c decode.c identify.c version_db.c)
+probe_OBJ  := $(OUT)/quirc.o
+
+$(OUT)/quirc.o: $(QUIRC) Makefile
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) -Wa,-I,../assets $($*_SRC) -o $@ -lm
+	$(CC) -std=gnu11 -w -fsanitize=address -DQUIRC_MAX_REGIONS=65534 -fno-omit-frame-pointer -r -nostdlib $(QUIRC) -o $@
+
+.SECONDEXPANSION:
+$(addprefix $(OUT)/,$(TESTS)): $(OUT)/%: $$($$*_OBJ) FORCE
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) -DQUIRC_MAX_REGIONS=65534 -Wa,-I,../assets $($*_SRC) $($*_OBJ) -o $@ -lm
 
 FORCE:

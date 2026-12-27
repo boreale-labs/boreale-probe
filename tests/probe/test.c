@@ -2,6 +2,7 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "check.h"
 #include "probe_apps.h"
+#include "probe_plugin.h"
 #include "probe_menu.h"
 #include "probe_text.h"
 
@@ -824,8 +825,8 @@ static void test_apps(void)
         CHECK(probe_feature_verdict(&PROBE_FEATURES[i], &f, why, sizeof(why)) == ProbeCan_NotMeasured);
     CHECK(can("playguard.timer-read", &f, why) == ProbeCan_NotMeasured && strstr(why, "T4"));
     CHECK(can("playguard.parental-write", &f, why) == ProbeCan_NotMeasured && strstr(why, "write"));
-    // ncm is not one of T1's services: said as such, not as "run T1".
-    CHECK(can("pulka.updates", &f, why) == ProbeCan_NotMeasured && strstr(why, "ncm") && strstr(why, "T1 does not try"));
+    // ncm opens: still no trial reads the updates.
+    CHECK(can("pulka.updates", &f, why) == ProbeCan_NotMeasured && strstr(why, "no trial reads them"));
 
     // The readings make the reads possible, and only them.
     for (int i = 0; i < ProbeFact_Count; i++) f.reads[i].state = ProbeRead_Ok;
@@ -884,6 +885,73 @@ static void test_apps(void)
     CHECK(probe_apps_text(small, sizeof(small), &f) < sizeof(small));
 }
 
+// The plugin's result file.
+static ProbePlugin s_plugin;
+
+static void parse(const char *text) { probe_plugin_parse(text, strlen(text), &s_plugin); }
+
+static const ProbeService *service(const char *name)
+{
+    for (size_t i = 0; i < s_plugin.service_count; i++)
+        if (!strcmp(s_plugin.services[i].name, name)) return &s_plugin.services[i];
+    return NULL;
+}
+
+static void test_plugin(void)
+{
+    static char out[8192];
+
+    // Absent, another file, and a newer schema, which is kept.
+    probe_plugin_parse(NULL, 0, &s_plugin);
+    CHECK(!s_plugin.present && !s_plugin.newer);
+    parse("hello\n");
+    CHECK(!s_plugin.present && !s_plugin.newer);
+    parse("schema=2\nend=1\n");
+    CHECK(!s_plugin.present && s_plugin.newer && !s_plugin.finished);
+    probe_plugin_compare(out, sizeof(out), NULL, &s_plugin);
+    CHECK(strstr(out, "newer probe"));
+
+    // A finished run; a key and a service this build does not know are skipped.
+    parse("schema=1\nprobe=0.1.0\nhos=23.0.1\nfuture=1\ntrying=svc:pctl:s\nsvc:pctl:s=0x00000000\nsvc:new:x=0x00000000\n"
+          "trying=svc:pctl:r\nsvc:pctl:r=0x00000415\ntrying=read:parental\nread:parental=ok\ntrying=read:timer\nread:timer=0x0000F601\n"
+          "trying=read:play-log\nread:play-log=nocmd\nend=1\n");
+    CHECK(s_plugin.present && s_plugin.finished && !s_plugin.crashed[0]);
+    CHECK(!strcmp(s_plugin.hos, "23.0.1") && !strcmp(s_plugin.version, "0.1.0"));
+    CHECK(service("pctl:s")->tried && service("pctl:s")->rc == 0);
+    CHECK(service("pctl:r")->tried && service("pctl:r")->rc == 0x415);
+    CHECK(!service("pdm:qry")->tried);
+    CHECK(s_plugin.reads[ProbeFact_PctlRead].state == ProbeRead_Ok);
+    CHECK(s_plugin.reads[ProbeFact_PlayTimer].state == ProbeRead_Failed && s_plugin.reads[ProbeFact_PlayTimer].rc == 0xF601);
+    CHECK(s_plugin.reads[ProbeFact_PlayLog].state == ProbeRead_Failed && s_plugin.reads[ProbeFact_PlayLog].note);
+    CHECK(s_plugin.reads[ProbeFact_AppList].state == ProbeRead_NotTried);
+    CHECK(!probe_plugin_skips(&s_plugin, "svc:pctl:s"));
+
+    // A crash: the step tried and never answered, cut line included. It is not tried again,
+    // and a later run carries that forward.
+    parse("schema=1\ntrying=svc:pctl:s\nsvc:pctl:s=0x00000000\ntrying=svc:es\nsvc:es=0x000");
+    CHECK(s_plugin.present && !s_plugin.finished && !strcmp(s_plugin.crashed, "svc:es"));
+    CHECK(probe_plugin_skips(&s_plugin, "svc:es") && !probe_plugin_skips(&s_plugin, "svc:pctl:s"));
+    probe_plugin_compare(out, sizeof(out), NULL, &s_plugin);
+    CHECK(strstr(out, "stopped while trying svc:es"));
+    parse("schema=1\nskip=svc:es\nskip=svc:es\nend=1\n");
+    CHECK(s_plugin.skip_count == 1 && probe_plugin_skips(&s_plugin, "svc:es"));
+
+    // App beside plugin: only the services that differ, and both verdicts.
+    static ProbeService mine[64];
+    for (size_t i = 0; i < PROBE_SERVICE_COUNT; i++) mine[i] = (ProbeService){PROBE_SERVICE_NAMES[i], 0, true};
+    ProbeFacts app = {.services = mine, .count = PROBE_SERVICE_COUNT};
+    parse("schema=1\nsvc:pctl:s=0x00000415\nsvc:pctl:a=0x00000415\nsvc:pctl:r=0x00000415\nsvc:pctl=0x00000415\nsvc:es=0x00000000\nend=1\n");
+    probe_plugin_compare(out, sizeof(out), &app, &s_plugin);
+    CHECK(strstr(out, "pctl:s    opened     | 0x00000415"));
+    CHECK(!strstr(out, "  es "));
+    CHECK(strstr(out, "playguard.parental-read  not measured | impossible"));
+    for (int i = 0; i < ProbeFact_Count; i++) CHECK(probe_plugin_read_key((ProbeFactId)i)[0]);
+
+    // A short buffer is cut, not overrun.
+    char small[40];
+    CHECK(probe_plugin_compare(small, sizeof(small), &app, &s_plugin) == sizeof(small) - 1);
+}
+
 int main(void)
 {
     test_lines();
@@ -909,5 +977,6 @@ int main(void)
     test_about_text();
     test_journal();
     test_apps();
+    test_plugin();
     return CHECK_DONE("probe");
 }

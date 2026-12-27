@@ -5,6 +5,7 @@
 #   make                   out/boreale-probe.nro          for the Switch (libnx, devkitPro)
 #   make PLATFORM=switch2  out/boreale-probe-switch2.nro  for the Switch 2 (libounce, ounce-devkit)
 #
+#   make plugin PLATFORM=switch2   out/plugin/, the kaiHEN plugin (plugin/)
 #   make test              the host tests (tests/Makefile), without devkitPro
 #
 # It links boreale-link's modules and the kit's console helpers (boreale-kit's
@@ -63,8 +64,15 @@ CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(AR
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
 LIBS    := -lz -lnx -lm
 
-.PHONY: all test clean
+.PHONY: all test clean plugin
 all: $(NRO)
+
+# The kaiHEN plugin (plugin/Makefile), shipped apart from the .nro.
+plugin:
+ifneq ($(PLATFORM),switch2)
+	$(error "the plugin is for PLATFORM=switch2 only")
+endif
+	$(MAKE) -C plugin PROBE_BUILD="$(PROBE_BUILD)"
 
 test:
 	$(MAKE) -C tests

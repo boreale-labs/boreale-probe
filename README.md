@@ -56,6 +56,7 @@ git submodule update --init
 make test                     # host tests, no devkit needed
 make                          # out/boreale-probe.nro          (devkitPro)
 make PLATFORM=switch2         # out/boreale-probe-switch2.nro  (ounce-devkit)
+make plugin PLATFORM=switch2  # out/plugin/, the kaiHEN plugin
 ```
 
 ## Layout

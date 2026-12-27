@@ -42,6 +42,7 @@ typedef struct {
     size_t              count;
     ProbeRead           reads[ProbeFact_Count];
     ProbeHost           host;
+    bool                from_plugin;       // measured by the plugin (probe_plugin.h), not by the app
     int                 plugins_running;   // kaiHEN's, as T19 read them; -1: not read
     int                 plugins_stopped;   // listed by kaiHEN as not started; -1: not read
 } ProbeFacts;

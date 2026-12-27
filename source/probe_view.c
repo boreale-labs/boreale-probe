@@ -185,7 +185,7 @@ static void checkbox(Canvas *canvas, int x, int y, bool on, bool locked)
 
 // ---- the list ----
 
-#define ROW_H 35
+#define ROW_H 33
 #define LIST_X 40
 #define LIST_W 772
 #define SIDE_X 828
@@ -394,7 +394,7 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 #define APP_W 592
 #define APP_ROW 41
 
-void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts)
+void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin)
 {
     Font *title = title_font(font);
     frame_begin(canvas);
@@ -421,7 +421,16 @@ void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char 
             const ProbeCan can = probe_feature_verdict(f, facts ? facts : &NONE, why, sizeof(why));
             const uint32_t color = can == ProbeCan_Yes ? C_TEAL : can == ProbeCan_No ? C_CORAL : C_MUTED;
             chip(canvas, font, x + 16, y + 9, probe_can_name(can), color);
-            fit(canvas, font, x + 130, y + 3, APP_W - 146, f->name, 15, C_TEXT);
+            int room = APP_W - 146;
+            if (plugin) {   // what the same function gets from the plugin, at the end of its line
+                char other[PROBE_WHY_MAX], tag[32];
+                const ProbeCan p = probe_feature_verdict(f, plugin, other, sizeof(other));
+                snprintf(tag, sizeof(tag), "plugin: %s", probe_can_name(p));
+                const int w = font_width(font, tag, 13) + 20;
+                chip(canvas, font, x + APP_W - 14 - w, y + 1, tag, p == ProbeCan_Yes ? C_TEAL : p == ProbeCan_No ? C_CORAL : C_MUTED);
+                room -= w + 6;
+            }
+            fit(canvas, font, x + 130, y + 3, room, f->name, 15, C_TEXT);
             fit(canvas, font, x + 130, y + 22, APP_W - 146, facts ? why : "run the probe to see it", 12, can == ProbeCan_No ? C_CORAL : C_FAINT);
             y += APP_ROW;
         }

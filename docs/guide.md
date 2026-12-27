@@ -6,7 +6,7 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It is **read only**, except for the four trials marked `acts`. T20 and T21 light
+It is **read only**, except for the five trials marked `acts`. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
 wireless link with a second console. Each one always undoes what it did, is never
@@ -101,6 +101,45 @@ a newer probe is listed with that reason and cannot be chosen.
 | X | read the card again | |
 | B | choose again, or back to the trials | back to the list |
 | L / R | previous / next tab | previous / next tab |
+
+## The kaiHEN plugin (Switch 2)
+
+Part of what the apps want (Home Assistant in the background) would run as a
+kaiHEN plugin, not as an app. The probe has one of its own, to ask the same
+questions from there. It is a separate download
+(`boreale-probe-plugin-switch2.zip` of a release, or the `-plugin` files of a run
+of CI), and nothing installs it for you.
+
+It opens and closes each service and makes the reads (parental controls, play
+timer, play log, installed applications, content database, network state), writes
+`config/boreale/probe/plugin-switch2.txt` and stops: nothing stays running. It
+changes no setting, opens no connection and writes no serial number, account,
+PIN or game name.
+
+**Try the probe alone first.** Then:
+
+1. Unzip onto the root of the SD card. You get
+   `kaihen/plugins/boreale-probe/` with `boreale-probe.nso`, `toolbox.json` and
+   `flags/manual.flag` (kaiHEN does not start a plugin with that flag at boot).
+2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
+3. The **Apps** tab shows each function from the app and, on a chip, from the
+   plugin. The report ends with the same, side by side.
+
+The plugin runs only when `config/boreale/probe/plugin-switch2.go` is there and
+removes that file before anything else, so one request is one run. A step that
+once did not come back is written down and never tried again; delete
+`plugin-switch2.txt` to try it again.
+
+An older kaiHEN cannot start a plugin from a homebrew, and T24 says so. The
+request then stays on the card: remove `flags/manual.flag`, restart kaiHEN, run
+T24 again, then put the flag back.
+
+**Risk.** Untried on a console. A plugin that faults can freeze the console or
+raise an error screen: hold the power button to restart it. kaiHEN does not
+come back by itself after a restart.
+
+**To remove it**, delete `kaihen/plugins/boreale-probe/` and
+`config/boreale/probe/plugin-switch2.go`, if there, then restart the console.
 
 ### The journal
 

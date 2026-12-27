@@ -65,6 +65,64 @@ static ProbeWriteOps ops_of(Fake *f)
     return (ProbeWriteOps){f, f_read, f_write, f_blocked, f_save, f_may, f_step, f_log};
 }
 
+typedef struct {
+    bool     there, ignore, unreadable, fell;
+    uint32_t refuse;
+    int      acts, reads;
+} Final;
+
+static uint32_t n_present(void *ctx, ProbeFinal which, bool *there)
+{
+    (void)which;
+    Final *f = ctx;
+    f->reads++;
+    *there = f->there;
+    return f->unreadable ? 0x10 : 0;
+}
+
+static uint32_t n_act(void *ctx, ProbeFinal which)
+{
+    (void)which;
+    Final *f = ctx;
+    f->acts++;
+    if (!f->refuse && !f->ignore) f->there = false;
+    return f->refuse;
+}
+
+static bool n_may(void *ctx, const char *step) { (void)step; return !((Final *)ctx)->fell; }
+static void n_step(void *ctx, const char *step) { (void)ctx; (void)step; }
+static void n_log(void *ctx, bool warning, const char *line) { (void)ctx; (void)warning; (void)line; }
+
+static void finals(void)
+{
+    Final f = {.there = true};
+    const ProbeFinalOps ops = {.ctx = &f, .present = n_present, .act = n_act, .may_run = n_may, .step = n_step, .log = n_log};
+    ProbeBackup b;
+    probe_backup_parse(NULL, 0, &b);
+    ProbeWriteResult r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    CHECK(r.outcome == ProbeWritten_Proven && f.acts == 1 && f.reads == 2);
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);   // nothing left to delete: nothing sent
+    CHECK(r.outcome == ProbeWritten_Blocked && f.acts == 1);
+    f = (Final){.there = true, .ignore = true};
+    r = probe_final_run(&ops, ProbeFinal_Unpair, &b);
+    CHECK(r.outcome == ProbeWritten_Ignored && f.reads == 2);
+    f = (Final){.there = true, .refuse = 0xF601};
+    r = probe_final_run(&ops, ProbeFinal_Unpair, &b);
+    CHECK(r.outcome == ProbeWritten_Refused && r.rc == 0xF601 && f.reads == 2);
+    f = (Final){.there = true, .unreadable = true};
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    CHECK(r.outcome == ProbeWritten_Unread && !f.acts);
+    f = (Final){.there = true, .fell = true};
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    CHECK(r.outcome == ProbeWritten_Fell && !f.acts);
+    f = (Final){.there = true};
+    r = probe_final_run(&ops, ProbeFinal_Delete, NULL);   // no backup, nothing sent
+    CHECK(r.outcome == ProbeWritten_NotSaved && !f.acts);
+    b.pending = 1u << ProbeWrite_Level;
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    CHECK(r.outcome == ProbeWritten_Blocked && !f.acts);
+}
+
 int main(void)
 {
     for (int i = 0; i < ProbeWrite_Count; i++) {   // every change is a change, and every one can be tried and undone
@@ -142,6 +200,8 @@ int main(void)
     r = (ProbeWriteResult){ProbeWritten_Refused, 0xF601, NULL};
     probe_write_line(line, sizeof(line), ProbeWrite_Level, &r);
     CHECK(!strcmp(line, "level: refused (0x0000F601)"));
+
+    finals();
 
     if (!s_failed) printf("probe_write\n");
     return s_failed ? 1 : 0;

@@ -30,8 +30,8 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PG, "playguard.timer-control",  "Turn the alarm off, stop the count", {PCTL_WRITE}, ProbeFact_WAlarm,  true,  NULL},
     {PG, "playguard.unlock",         "Unlock for a moment with the PIN", {PCTL_WRITE}, ProbeFact_WUnlock,   true,  NULL},
     {PG, "playguard.pin-change",     "Set or change the PIN",            {PCTL_WRITE}, ProbeFact_WPin,      true,  NULL},
-    {PG, "playguard.parental-delete", "Delete the parental controls",    {PCTL_WRITE}, -1,                  true,  "not opened: cannot be undone"},
-    {PG, "playguard.unpair",         "Unlink the phone app",             {PCTL_WRITE}, -1,                  true,  "not opened: cannot be undone"},
+    {PG, "playguard.parental-delete", "Delete the parental controls",    {PCTL_WRITE}, ProbeFact_WDelete,   true,  NULL},
+    {PG, "playguard.unpair",         "Unlink the phone app",             {PCTL_WRITE}, ProbeFact_WUnpair,   true,  NULL},
     {PG, "playguard.play-log",       "Show the play time per game",      {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
     {PG, "playguard.games",          "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PG, "playguard.games-check",    "Check the games' files",           {"ns:am2", "ncm"}, ProbeFact_Ncm,  false, NULL},
@@ -129,14 +129,24 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
 }
 
 static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29",
-    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37"};
+    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37", "T38", "T39"};
 
 static bool is_write(int fact) { return fact >= ProbeFact_WRating && fact < ProbeFact_Count; }
 
+static void found(ProbeRead *fact, const ProbeWriteResult *r);
+
 void probe_facts_write(ProbeFacts *facts, ProbeWriteId id, const ProbeWriteResult *r)
 {
-    if ((unsigned)id >= ProbeWrite_Count) return;
-    ProbeRead *fact = &facts->reads[ProbeFact_WRating + (int)id];
+    if ((unsigned)id < ProbeWrite_Count) found(&facts->reads[ProbeFact_WRating + (int)id], r);
+}
+
+void probe_facts_final(ProbeFacts *facts, ProbeFinal which, const ProbeWriteResult *r)
+{
+    if ((unsigned)which < ProbeFinal_Count) found(&facts->reads[ProbeFact_WUnpair + (int)which], r);
+}
+
+static void found(ProbeRead *fact, const ProbeWriteResult *r)
+{
     switch (r->outcome) {
     case ProbeWritten_Proven:  *fact = (ProbeRead){ProbeRead_Ok, 0, NULL}; break;
     case ProbeWritten_Refused: *fact = (ProbeRead){ProbeRead_Failed, r->rc, r->rc ? NULL : "refused"}; break;
@@ -260,7 +270,8 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     }
     const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
     if (proven && feature->writes && is_write(feature->read)) {
-        say(why, cap, "%s changed it and put it back", trial);
+        if (feature->read >= ProbeFact_WUnpair) say(why, cap, "%s did it, and read it back gone", trial);
+        else say(why, cap, "%s changed it and put it back", trial);
         return ProbeCan_Yes;
     }
     if (proven && !feature->writes) {

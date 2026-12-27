@@ -6,7 +6,7 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t37)).
+It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t39)).
 Seven other trials, marked `acts`, do something and undo it. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
@@ -49,7 +49,7 @@ it reads what the trials found.
 
 | Verdict | When |
 |---|---|
-| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28), a large file on the SD card (T29), the album, the saves and the clocks (T30). A write: its trial (T31 to T37) changed the setting and put it back |
+| `possible` | a trial read it: the parental controls (T2), the play timer (T4), the play log (T3), the installed applications (T14), the games' content and the key service (T25), the display (T26), HTTPS, a Lantern server and the MQTT broker (T28), a large file on the SD card (T29), the album, the saves and the clocks (T30). A write: its trial (T31 to T37) changed the setting and put it back. Unlinking and deleting (T38, T39): the call was made and read back gone |
 | `impossible` | every service that leads to it was refused (T1), the trial that reads it failed, or less memory is left with a screen up than the function is known to need |
 | `not measured` | the trial did not run or was skipped, T1 does not try the service, the write trial is off or could not try, or no trial makes that write |
 
@@ -129,6 +129,7 @@ nothing stays running. It opens no connection and writes no serial number,
 account, PIN or game name. It changes a setting only when T31 to T36 are ticked
 in the same run as T24: the plugin then makes the same writes, the same way, and
 the app makes them again after it. Leave them unticked for a plugin that reads.
+T38 and T39 are never asked of the plugin.
 
 **Try the probe alone first.** Then:
 
@@ -221,7 +222,8 @@ the trial ends and the next one starts.
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
 | T30 | What a save backup, the album and the clock screens read: how many files the album holds, how many accounts and saves (64 at most), whether the clocks answer. No name, file or time is logged | `caps:a`, `acc`, `fsp-srv`, `time` |
-| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t37)); never ticked by default | `serviceDispatch` |
+| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t39)); never ticked by default | `serviceDispatch` |
+| T38, T39 (`writes`) | Unlinking the phone app and deleting the parental controls, which cannot be undone; never ticked by default | `serviceDispatch` |
 | T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
 | T12 | Cores, priorities, memory, the largest block it can allocate, the heap left and how it was started | `svcGetInfo`, `svcGetThread*`, `malloc` |
@@ -358,7 +360,7 @@ stops answering but the program lives, nothing can be drawn any more: the run
 goes on to the report, any button then leaves, and the console should be
 restarted. Run it from the album and from over a game. Not run on a console yet.
 
-### The write trials (T31 to T37)
+### The write trials (T31 to T39)
 
 Each one is ticked alone, after its own confirmation, for one run: it is never
 saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the
@@ -396,9 +398,23 @@ also needs a PIN. Without one, or with the timer running, the line says
 `blocked`; unlock parental controls on the console, or take today's limit off,
 and run it again.
 
-**Not there, on purpose**: deleting parental controls (1043) and unlinking the
-phone app (1941) cannot be undone. Nothing is installed or deleted (games, HOME
-menu icons). The Apps tab lists them as not measured.
+Every write is read back, and each read back is in the log. T37 reads back only
+whether a PIN is set, never which one.
+
+**T38 and T39 cannot be undone.** Each has its own confirmation, runs in the
+app only (never the plugin), and comes last, the deletion after the unlinking.
+The values that can be read are saved first, as a record: the probe does not put
+them back. The call is made once, only when there is something to remove, then
+read back (`proven` when it is gone). Nintendo says unlinking the phone app also
+removes the console's restrictions.
+
+| Id | What is removed | Command | Read back |
+|---|---|---|---|
+| T38 | The link with the phone app | 1941 | 1403 |
+| T39 | Every parental control and the PIN | 1043 | 1206 |
+
+Nothing is installed or deleted (games, HOME menu icons). The Apps tab lists
+those as not measured.
 
 ### Running T29 (SD card)
 

@@ -176,8 +176,10 @@ static bool reads_as(const ProbeWriteOps *ops, ProbeWriteId id, const uint8_t *w
 {
     uint8_t now[PROBE_WRITE_SIZE_MAX] = {0};
     const uint32_t rc = ops->read(ops->ctx, id, now);
+    const bool same = !rc && probe_write_same(id, now, want);
     if (rc) say(ops, true, id, "read back failed", rc);
-    return !rc && probe_write_same(id, now, want);
+    else say(ops, !same, id, same ? "read back: as written" : "read back: not what was written", 0);
+    return same;
 }
 
 // Writes `value` until it reads back, twice at most.
@@ -327,4 +329,56 @@ void probe_write_line(char *out, size_t cap, ProbeWriteId id, const ProbeWriteRe
     if (r->note) snprintf(out, cap, "%s: %s, %s", key, probe_written_name(r->outcome), r->note);
     else if (r->rc) snprintf(out, cap, "%s: %s (0x%08X)", key, probe_written_name(r->outcome), (unsigned)r->rc);
     else snprintf(out, cap, "%s: %s", key, probe_written_name(r->outcome));
+}
+
+// ---- what cannot be undone ----
+
+const ProbeFinalItem PROBE_FINALS[ProbeFinal_Count] = {
+    {"unpair", "the phone app link",    "T38"},
+    {"delete", "the parental controls", "T39"},
+};
+
+static void told(const ProbeFinalOps *ops, bool warning, ProbeFinal which, const char *what, uint32_t rc)
+{
+    char line[160];
+    if (rc) snprintf(line, sizeof(line), "%s: %s rc=0x%08X", PROBE_FINALS[which].key, what, (unsigned)rc);
+    else snprintf(line, sizeof(line), "%s: %s", PROBE_FINALS[which].key, what);
+    ops->log(ops->ctx, warning, line);
+}
+
+ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, const ProbeBackup *backup)
+{
+    ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
+    bool there = false;
+    if (!backup) r.outcome = ProbeWritten_NotSaved;
+    else if (backup->pending) {
+        r.outcome = ProbeWritten_Blocked;
+        r.note = "a value is still to be put back: tick its write trial first";
+    } else if (!ops->may_run(ops->ctx, PROBE_FINALS[which].key)) r.outcome = ProbeWritten_Fell;
+    else if ((r.rc = ops->present(ops->ctx, which, &there)) != 0) r.outcome = ProbeWritten_Unread;
+    else if (!there) {
+        r.outcome = ProbeWritten_Blocked;
+        r.note = which == ProbeFinal_Unpair ? "no phone app is linked" : "no parental controls are set";
+    } else {
+        told(ops, true, which, "sent: this cannot be undone", 0);
+        ops->step(ops->ctx, PROBE_FINALS[which].key);
+        r.rc = ops->act(ops->ctx, which);
+        ops->step(ops->ctx, NULL);
+        // Read back whatever the console answered.
+        const uint32_t read = ops->present(ops->ctx, which, &there);
+        if (read) told(ops, true, which, "read back failed", read);
+        else told(ops, there, which, there ? "read back: still there" : "read back: gone", 0);
+        if (r.rc) r.outcome = ProbeWritten_Refused;
+        else if (read) {
+            r.outcome = ProbeWritten_Unread;
+            r.rc = read;
+            r.note = "sent, but not read back";
+        } else r.outcome = there ? ProbeWritten_Ignored : ProbeWritten_Proven;
+    }
+    char line[128];
+    if (r.note) snprintf(line, sizeof(line), "%s: %s, %s", PROBE_FINALS[which].key, probe_written_name(r.outcome), r.note);
+    else if (r.rc) snprintf(line, sizeof(line), "%s: %s (0x%08X)", PROBE_FINALS[which].key, probe_written_name(r.outcome), (unsigned)r.rc);
+    else snprintf(line, sizeof(line), "%s: %s", PROBE_FINALS[which].key, probe_written_name(r.outcome));
+    ops->log(ops->ctx, r.outcome != ProbeWritten_Proven, line);
+    return r;
 }

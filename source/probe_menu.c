@@ -31,6 +31,8 @@
 #define ACTS_W_CLOCK "Moves the network clock 90 s ahead, then back. The console's time shows it for a moment."
 #define ACTS_W_UNLOCK "Unlocks parental controls with the PIN stored on the console, then locks again at once. The PIN is never shown or written down."
 #define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours and nothing can put the old one back: remember it, or leave with B."
+#define ACTS_W_UNPAIR "Unlinks the phone app from this console. Nothing here can link it again, and Nintendo says unlinking removes the console's restrictions too."
+#define ACTS_W_DELETE "Deletes every parental control and the PIN, as the system settings do. Nothing here can put them back: you would set them up again."
 #define ACTS_LINK \
     "Takes this console off its Wi-Fi for a few minutes: no internet, no FTP, no Home Assistant. Two consoles needed, one on T22 and one on T23. "\
     "It moves 256 MiB each way, twice, keeps nothing, then closes the link and checks that the Wi-Fi is back. Do not press HOME meanwhile."
@@ -62,6 +64,8 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T35", "WRITE: the network clock",                               ACTS_W_CLOCK,   4, false, false, false, false, true},
     {"T36", "WRITE: unlock with your PIN, then lock again",           ACTS_W_UNLOCK,  5, false, false, false, false, true},
     {"T37", "WRITE: the system's screen that sets the PIN",           ACTS_W_PIN,    60, false, false, true,  false, true},
+    {"T38", "WRITE, FINAL: unlink the phone app",                     ACTS_W_UNPAIR,  4, false, false, false, false, true},
+    {"T39", "WRITE, FINAL: delete the parental controls",             ACTS_W_DELETE,  4, false, false, false, false, true},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},
     {"T23", "Direct link, this console JOINS it (T22 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},
     {"T13", "Applet type, focus and mode for 45 s (HOME, sleep, dock)",       NULL, 45, false, false, true, false, false},

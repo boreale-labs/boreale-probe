@@ -174,6 +174,12 @@ static void on_kv(void *ctx, const char *key, const char *value)
         if (!strcmp(value, "on")) c->conf->ui = ProbeUi_On;
         else if (!strcmp(value, "off")) c->conf->ui = ProbeUi_Off;
         else c->conf->ui = ProbeUi_Auto;
+    } else if (!strcmp(key, "update_daily")) {
+        c->conf->update_daily = !strcmp(value, "on");
+    } else if (!strcmp(key, "update_checked")) {
+        if (strlen(value) == 10) memcpy(c->conf->update_checked, value, 11);
+    } else if (!strcmp(key, "update_latest")) {
+        if (strlen(value) < sizeof(c->conf->update_latest)) strcpy(c->conf->update_latest, value);
     } else {
         bl_kv_keep(c->file, key, value);
     }
@@ -233,6 +239,16 @@ size_t probe_conf_write(const ProbeConf *conf, ProbeMask mask, char *out, size_t
     n = snprintf(out + len, cap - len, "\nui=%s\n", ui);
     if (n < 0 || (size_t)n >= cap - len) return 0;
     len += (size_t)n;
+    // The update settings, only once they say something.
+    const char *const extra[3][2] = {{"update_daily", conf->update_daily ? "on" : ""},
+                                     {"update_checked", conf->update_checked},
+                                     {"update_latest", conf->update_latest}};
+    for (int i = 0; i < 3; i++) {
+        if (!extra[i][1][0]) continue;
+        n = snprintf(out + len, cap - len, "%s=%s\n", extra[i][0], extra[i][1]);
+        if (n < 0 || (size_t)n >= cap - len) return 0;
+        len += (size_t)n;
+    }
     BlKvFile kept;
     memset(&kept, 0, sizeof(kept));
     kept.kept = (char *)conf->kept;

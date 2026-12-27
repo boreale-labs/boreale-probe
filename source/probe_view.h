@@ -58,6 +58,14 @@ size_t probe_view_compare(Canvas *canvas, Font *font, const char *flavor, const 
 // A text tab (the last report, about), from line `first`. Returns
 // the number of lines of the text, so the caller can keep the scroll in range.
 size_t probe_view_text(Canvas *canvas, Font *font, const char *flavor, const char *version, ProbeTab tab, const char *text, size_t first);
+// The update, in a dialog over the About tab. `progress` under 0: no bar; a
+// NULL label: no such button.
+typedef struct {
+    const char *title, *body;
+    float       progress;
+    const char *a, *y, *b;
+} ProbeUpdateView;
+void probe_view_update(Canvas *canvas, Font *font, const ProbeUpdateView *view);
 // The most lines probe_view_text shows at once.
 #define PROBE_VIEW_TEXT_ROWS 26
 

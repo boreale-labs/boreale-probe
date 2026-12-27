@@ -320,3 +320,21 @@ bool probe_update_due(bool daily, const char *checked, const char *today)
 {
     return daily && today && (!checked || strcmp(checked, today) != 0);
 }
+
+// ---- the words ----
+
+ProbeCheck probe_update_known(const char *version, const char *latest)
+{
+    return latest && latest[0] && probe_version_compare(latest, version) > 0 ? ProbeCheck_Newer : ProbeCheck_Unknown;
+}
+
+void probe_update_body(char *out, size_t cap, ProbeCheck check, const char *version, const char *latest, const char *err)
+{
+    switch (check) {
+    case ProbeCheck_Newer:  snprintf(out, cap, "Boreale probe %s is available. You have Boreale probe %s.", latest, version); break;
+    case ProbeCheck_Latest: snprintf(out, cap, "Boreale probe %s is the latest version.", version); break;
+    case ProbeCheck_None:   snprintf(out, cap, "No Boreale probe release is published yet: %s is a development build.", version); break;
+    case ProbeCheck_Failed: snprintf(out, cap, "Could not check for updates (%s).", err ? err : "unknown error"); break;
+    default:                snprintf(out, cap, "You have Boreale probe %s.", version); break;
+    }
+}

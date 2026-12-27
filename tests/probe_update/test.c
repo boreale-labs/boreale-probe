@@ -131,8 +131,27 @@ static void test_due(void)
     CHECK(!probe_update_due(false, "", "2026-12-27"));
 }
 
+static void test_body(void)
+{
+    char t[320];
+    probe_update_body(t, sizeof(t), ProbeCheck_Unknown, "0.1.0", "", NULL);
+    CHECK(!strcmp(t, "You have Boreale probe 0.1.0."));
+    probe_update_body(t, sizeof(t), ProbeCheck_Latest, "0.2.0", "0.2.0", NULL);
+    CHECK(!strcmp(t, "Boreale probe 0.2.0 is the latest version."));
+    probe_update_body(t, sizeof(t), ProbeCheck_Newer, "0.1.0", "0.2.0", NULL);
+    CHECK(strstr(t, "Boreale probe 0.2.0 is available") && strstr(t, "You have Boreale probe 0.1.0."));
+    probe_update_body(t, sizeof(t), ProbeCheck_None, "0.1.0-dev", "", NULL);
+    CHECK(!strcmp(t, "No Boreale probe release is published yet: 0.1.0-dev is a development build."));
+    probe_update_body(t, sizeof(t), ProbeCheck_Failed, "0.1.0", "", "no connection");
+    CHECK(!strcmp(t, "Could not check for updates (no connection)."));
+    CHECK(probe_update_known("0.1.0", "0.2.0") == ProbeCheck_Newer);
+    CHECK(probe_update_known("0.2.0", "0.2.0") == ProbeCheck_Unknown);
+    CHECK(probe_update_known("0.2.0", "") == ProbeCheck_Unknown);
+}
+
 int main(void)
 {
+    test_body();
     test_manifest();
     test_versions();
     test_sha();

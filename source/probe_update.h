@@ -64,6 +64,13 @@ bool probe_update_install(const char *fresh, const char *self);
 // the person turned it on.
 bool probe_update_due(bool daily, const char *checked, const char *today);
 
+// What the last look at the releases found, and the words for it.
+typedef enum { ProbeCheck_Unknown, ProbeCheck_Newer, ProbeCheck_Latest, ProbeCheck_None, ProbeCheck_Failed } ProbeCheck;
+
+// From what is remembered alone: Newer, or Unknown.
+ProbeCheck probe_update_known(const char *version, const char *latest);
+void       probe_update_body(char *out, size_t cap, ProbeCheck check, const char *version, const char *latest, const char *err);
+
 #ifdef __cplusplus
 }
 #endif

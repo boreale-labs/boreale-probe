@@ -246,6 +246,27 @@ workbench#1048: from the album (applet mode) and from a game that loads NROs
 Nothing was run on a console when these trials were written (boreale-link, lot
 OQ4 of workbench#1190; the probe lived there then): the build is checked by CI, the behaviour is not.
 
+## Updates
+
+The probe works offline. It goes to the Internet only when you ask it to, or
+once a day after you turned that on.
+
+On the **About** tab, **A** opens the updates:
+
+- **A** checks the latest release on GitHub.
+- **Y** turns the daily check on or off. It is off by default. When on, the
+  probe looks at its first start of the day; offline, it says nothing.
+- When a newer release exists, **A** again (then a confirmation) downloads the
+  file of this console (`boreale-probe.nro` or `boreale-probe-switch2.nro`),
+  checks its size and SHA-256 against the release's `boreale-probe.json`, puts
+  it in place of the one running and restarts on it. **B** cancels a transfer.
+  If anything fails, the file you have stays as it is.
+
+The setting, the date of the last check and the release it saw are in
+`probe.conf` (`update_daily`, `update_checked`, `update_latest`). A start from
+`probe.conf`'s `ui=off` (no screen) never checks. Until the first release is
+published, the check says so. None of this has been tried on a console yet.
+
 ## The log and the report
 
 `sdmc:/config/boreale/probe/probe-<switch1|switch2>.report.txt` is the short

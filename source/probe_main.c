@@ -10,7 +10,8 @@
 // The two HOME-button trials T20 and T21 drive the LED and block HOME for a few
 // seconds, then undo it. T22 and T23 (probe_ldn.c) take the console off its Wi-Fi
 // to measure a direct link with a second console, then give it back. Nothing else
-// is more than a read.
+// is more than a read;
+// T28 (probe_netcheck.c) speaks on the network, only when ticked.
 //
 // Every line is written to the SD as it is made, so a freeze or a reboot
 // leaves the log up to the call that did it: the last "begin" has no "end".
@@ -37,6 +38,7 @@
 #include "probe_ldn.h"
 #include "probe_menu.h"
 #include "probe_net.h"
+#include "probe_netcheck.h"
 #include "probe_plugin.h"
 #include "probe_text.h"
 #include "probe_update.h"
@@ -995,6 +997,35 @@ static void t26_display(void)
     t_end("T26");
 }
 
+// ---- T28: the network, as the apps use it ----
+
+static bool net_may_run(const char *step) { return step_may_run("T28", step); }
+
+static void net_step(const char *step) { state_step(step); }
+
+static void t28_network(void)
+{
+    t_begin("T28", "network: HTTPS to our site, the Lantern question, the broker of link.conf");
+    static char conf[4096];
+    const size_t n = sd_read_text("/config/boreale/link.conf", conf, sizeof(conf));
+    const ProbeNetHost host = {&s_log, net_may_run, net_step, gpu_keep_going};
+    ProbeNetResult r;
+    probe_netcheck_run(&host, n ? conf : NULL, n, &r);
+    memset(conf, 0, sizeof(conf));   // the broker's password was in it
+    probe_facts_network(&s_facts, &r);
+    char verdict[PROBE_RESULT_MAX], rate[24];
+    probe_net_verdict(&r, verdict, sizeof(verdict));
+    result("%s", verdict);
+    if (probe_net_rate(r.kbps, rate, sizeof(rate))) probe_log(&s_log, "T28 about %s", rate);
+    if (probe_net_blocked_elsewhere(&r))
+        probe_log(&s_log, "T28 the console says it has no Internet, yet our site answered: expected where Nintendo's servers are blocked");
+    if (r.https == ProbeHttps_DnsBlocked) probe_logl(&s_log, ProbeLevel_Warning, "T28 a DNS blocker answers for our site: not a fault of the console");
+    else if (r.no_network || (r.https != ProbeHttps_Ok && r.https != ProbeHttps_Cancelled)) probe_logl(&s_log, ProbeLevel_Warning, "T28 %s", verdict);
+    else if (r.mqtt != ProbeMqtt_Ok && r.mqtt != ProbeMqtt_NotSet && r.mqtt != ProbeMqtt_Cancelled && r.mqtt != ProbeMqtt_NotTried)
+        probe_logl(&s_log, ProbeLevel_Warning, "T28 broker %s", probe_mqtt_name(r.mqtt));
+    t_end("T28");
+}
+
 // T13: the applet type, and what changes while the program is open: focus and
 // operation mode, polled for WATCH_SECONDS. Press HOME, sleep and wake the
 // console, dock or undock it meanwhile; the changes are the answer.
@@ -1684,7 +1715,7 @@ typedef void (*TestFn)(void);
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t26_display, t22_link_open, t23_link_join,
+    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t20_led, t21_home_block, t26_display, t28_network, t22_link_open, t23_link_join,
     t13_applet,
 };
 

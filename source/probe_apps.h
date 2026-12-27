@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "probe_display.h"
+#include "probe_nettest.h"
 #include "probe_text.h"
 
 #ifdef __cplusplus
@@ -30,6 +31,9 @@ typedef enum {
     ProbeFact_Ncm,            // T25: the games' content database and storage
     ProbeFact_Spl,            // T25: a key derived through spl:mig
     ProbeFact_Display,        // T26: the scene drawn
+    ProbeFact_Https,          // T28: our site over HTTPS
+    ProbeFact_Lantern,        // T28: a server answered on the network
+    ProbeFact_Mqtt,           // T28: the broker accepted the connection
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -38,7 +42,7 @@ typedef enum { ProbeRead_NotTried = 0, ProbeRead_Ok, ProbeRead_Failed } ProbeRea
 typedef struct {
     ProbeReadState state;
     uint32_t       rc;     // of a failed reading; 0 when `note` says why
-    const char    *note;   // NULL, or why it failed without a code
+    const char    *note;   // NULL, or why it failed without a code; with NotTried, why the trial could not say
 } ProbeRead;
 
 typedef struct {
@@ -52,8 +56,13 @@ typedef struct {
     ProbeLaunch         launch;            // from the album, or over a game
     int                 free_mib;          // the heap left, as T12 read it; -1: not read
     int                 shown_mib;         // the same with a screen up (T26); -1: not read
+    char                network[128];      // T28's line; "" not run
+    unsigned            net_kbps;          // T28's rate; 0 not measured
 } ProbeFacts;
 
+// What T28 found. Only a refused certificate disproves HTTPS: a network that is
+// away, a blocker or a broker that is off say nothing of the console.
+void probe_facts_network(ProbeFacts *facts, const ProbeNetResult *result);
 // Nothing measured yet.
 void probe_facts_init(ProbeFacts *facts);
 // "Switch 2 under kaiHEN, 4 plugins running, 1 not started".

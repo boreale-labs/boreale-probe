@@ -4,6 +4,7 @@
 #include "probe_apps.h"
 #include "probe_plugin.h"
 #include "probe_menu.h"
+#include "probe_nettest.h"
 #include "probe_text.h"
 
 #include <fcntl.h>
@@ -644,6 +645,20 @@ static void test_view(void)
         probe_view_apps(&c, &font, "switch2", "1.2.3", &facts, &from);
         CHECK(hash_canvas(&c) != alone);
         snprintf(name, sizeof(name), "apps-plugin%s", sfx);
+        save_ppm(&c, name);
+        // After the network trial.
+        ProbeFacts networked = facts;
+        const ProbeNetResult net = {.https = ProbeHttps_Ok, .kbps = 24300, .lantern = ProbeLantern_Found, .servers = 1,
+                                    .mqtt = ProbeMqtt_NotSet, .system_online = true};
+        probe_facts_network(&networked, &net);
+        probe_view_apps(&c, &font, "switch2", "1.2.3", &networked, NULL);
+        snprintf(name, sizeof(name), "apps-network%s", sfx);
+        save_ppm(&c, name);
+        probe_view_menu(&c, &font, "switch2", "1.2.3", ProbeHost_KaiHen, probe_mask_defaults(), 0, probe_test_index("T28"), (float)probe_test_index("T28"), NULL);
+        snprintf(name, sizeof(name), "menu-network%s", sfx);
+        save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T28"));
+        snprintf(name, sizeof(name), "confirm-network%s", sfx);
         save_ppm(&c, name);
         probe_view_apps(&c, &font, "switch2", "1.2.3", NULL, NULL);
         snprintf(name, sizeof(name), "apps-empty%s", sfx);
@@ -1341,8 +1356,75 @@ static void test_plugin(void)
     CHECK(probe_plugin_compare(small, sizeof(small), &app, &s_plugin) == sizeof(small) - 1);
 }
 
+static void test_network(void)
+{
+    CHECK(probe_net_blocked_ip(0) && probe_net_blocked_ip(0x7F000001u) && !probe_net_blocked_ip(0x5DB8D822u));
+    char uid[37];
+    static const char ok[] = "{\"schema\":1,\"lantern\":\"server\",\"uid\":\"00000000-1111-2222-3333-444444444444\",\"versions\":[2,1],\"base\":\"/x\",\"port\":1}";
+    CHECK(probe_lantern_reply(ok, strlen(ok), uid) && !strcmp(uid, "00000000-1111-2222-3333-444444444444"));
+    CHECK(!probe_lantern_reply(ok, strlen(ok) - 1, uid) && !probe_lantern_reply(NULL, 0, uid));
+    static const char ask[] = "{\"schema\":1,\"lantern\":\"discover\"}";
+    CHECK(!probe_lantern_reply(ask, strlen(ask), uid));
+    char newer[200];
+    snprintf(newer, sizeof(newer), "%s", ok);
+    newer[10] = '2';   // a newer schema counts as absent
+    CHECK(!probe_lantern_reply(newer, strlen(newer), uid));
+
+    BlLinkConf conf;
+    bl_link_conf_defaults(&conf);
+    conf.enabled = true;
+    CHECK(!probe_broker_usable(&conf));
+    snprintf(conf.host, sizeof(conf.host), "broker.example.org");
+    conf.port = 1883;
+    conf.username[0] = '\0';
+    conf.allow_anonymous = false;
+    CHECK(!probe_broker_usable(&conf));
+    conf.allow_anonymous = true;
+    CHECK(probe_broker_usable(&conf));
+
+    ProbeNetResult r = {.system_online = false, .https = ProbeHttps_Ok, .kbps = 12456, .lantern = ProbeLantern_Found, .servers = 1,
+                        .mqtt = ProbeMqtt_Ok, .mqtt_tls = true, .mqtt_version = 5};
+    char text[160], why[PROBE_WHY_MAX];
+    probe_net_verdict(&r, text, sizeof(text));
+    CHECK(!strcmp(text, "HTTPS ok, 1 server, MQTT ok") && strlen(text) < PROBE_RESULT_MAX);
+    probe_net_line(&r, text, sizeof(text));
+    CHECK(!strcmp(text, "HTTPS ok; Lantern: 1 server; broker: ok (MQTT 5.0, TLS); console reports no Internet"));
+    CHECK(probe_net_rate(r.kbps, text, sizeof(text)) && !strcmp(text, "12.4 Mbit/s") && !probe_net_rate(0, text, sizeof(text)));
+
+    ProbeFacts f;
+    probe_facts_init(&f);
+    probe_facts_network(&f, &r);
+    CHECK(can("pulka.server", &f, why) == ProbeCan_Yes && strstr(why, "T28 reached it"));
+    CHECK(can("pulka.lantern", &f, why) == ProbeCan_Yes);
+    CHECK(can("playguard.home-assistant", &f, why) == ProbeCan_Yes);
+    static char apps[PROBE_APPS_TEXT_MAX];
+    probe_apps_text(apps, sizeof(apps), &f);
+    CHECK(strstr(apps, "network=HTTPS ok;") && strstr(apps, "speed=12.4 Mbit/s\n"));
+
+    // A blocker, a silent network and a broker that is off say nothing of the console.
+    r = (ProbeNetResult){.https = ProbeHttps_DnsBlocked, .lantern = ProbeLantern_None, .mqtt = ProbeMqtt_Unreachable};
+    probe_facts_init(&f);
+    probe_facts_network(&f, &r);
+    CHECK(can("pulka.server", &f, why) == ProbeCan_NotMeasured && strstr(why, "blocked by DNS"));
+    CHECK(can("pulka.lantern", &f, why) == ProbeCan_NotMeasured && strstr(why, "no server answered"));
+    CHECK(can("playguard.home-assistant", &f, why) == ProbeCan_NotMeasured && strstr(why, "unreachable"));
+    r = (ProbeNetResult){.https = ProbeHttps_Certificate};
+    probe_facts_network(&f, &r);
+    CHECK(can("pulka.server", &f, why) == ProbeCan_No);
+
+    // The longest verdict fits the result column.
+    r = (ProbeNetResult){.https = ProbeHttps_Certificate, .lantern = ProbeLantern_Failed, .mqtt = ProbeMqtt_Unreachable};
+    probe_net_verdict(&r, text, sizeof(text));
+    CHECK(strlen(text) < PROBE_RESULT_MAX);
+
+    // Never ticked unless confirmed or written in acts=.
+    const size_t t28 = probe_test_index("T28");
+    CHECK(probe_test_network(t28) && probe_test_acts(t28) && !probe_mask_has(probe_mask_defaults(), t28) && !probe_mask_has(probe_mask_reads(), t28));
+}
+
 int main(void)
 {
+    test_network();
     test_lines();
     test_levels();
     test_block();

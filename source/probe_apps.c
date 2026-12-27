@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "probe_nettest.h"
+
 // The services are the ones the apps' code opens (libnx's pctlInitialize tries
 // pctl:a, then pctl:s, then pctl:r; nsInitialize takes ns:am2; splCryptoInitialize
 // takes spl:mig), and the agent's manifest for the agent. Read on 2026-12-26 in
@@ -31,9 +33,11 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PG, "playguard.forwarder",      "Add a HOME menu icon",             {"ns:am2", "ncm", "spl:mig"}, ProbeFact_Ncm, true, NULL},
     {PG, "playguard.album",          "Tie screenshots to games",         {"caps:a"},   -1,                  false, "no trial reads the album"},
     {PG, "playguard.clock",          "Set the system clock",             {"time:s"},   -1,                  true,  NULL},
+    {PG, "playguard.home-assistant", "Send to Home Assistant (MQTT)",    {BSD},        ProbeFact_Mqtt,      false, NULL},
     {PG, "playguard.agent",          "Home Assistant in the background", {PCTL_ANY, BSD, "sfdnsres", "ssl", "nifm:u"}, -1, false, NULL},
     {PK, "pulka.screen",             "Show its screen",                  {NULL},       ProbeFact_Display,   false, NULL},
-    {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, -1, false, "no trial uses the network"},
+    {PK, "pulka.server",             "Reach a library server (HTTPS)",   {"nifm:u", BSD, "sfdnsres", "ssl"}, ProbeFact_Https, false, NULL},
+    {PK, "pulka.lantern",            "Find a server on the network",     {BSD},        ProbeFact_Lantern,   false, NULL},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     ProbeFact_Ncm,       false, NULL},
     {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, NULL},
@@ -61,6 +65,24 @@ static const char *host_name(ProbeHost host)
     return host == ProbeHost_KaiHen ? "kaiHEN" : host == ProbeHost_Atmosphere ? "Atmosphère" : NULL;
 }
 
+void probe_facts_network(ProbeFacts *facts, const ProbeNetResult *r)
+{
+    probe_net_line(r, facts->network, sizeof(facts->network));
+    facts->net_kbps = r->kbps;
+    ProbeRead *https = &facts->reads[ProbeFact_Https], *lantern = &facts->reads[ProbeFact_Lantern], *mqtt = &facts->reads[ProbeFact_Mqtt];
+    const char *none = r->no_network ? "no network" : NULL;
+    *https = (ProbeRead){ProbeRead_NotTried, 0, none};
+    if (r->https == ProbeHttps_Ok) https->state = ProbeRead_Ok;
+    else if (r->https == ProbeHttps_Certificate) *https = (ProbeRead){ProbeRead_Failed, 0, "certificate refused (check the clock)"};
+    else if (r->https != ProbeHttps_NotTried) https->note = probe_https_name(r->https);
+    *lantern = (ProbeRead){r->lantern == ProbeLantern_Found ? ProbeRead_Ok : ProbeRead_NotTried, 0, none};
+    if (r->lantern == ProbeLantern_None) lantern->note = "no server answered";
+    else if (r->lantern == ProbeLantern_Failed) lantern->note = "the question could not be sent";
+    *mqtt = (ProbeRead){r->mqtt == ProbeMqtt_Ok ? ProbeRead_Ok : ProbeRead_NotTried, 0, none};
+    if (r->mqtt == ProbeMqtt_NotSet) mqtt->note = "no broker set";
+    else if (r->mqtt != ProbeMqtt_Ok && r->mqtt != ProbeMqtt_NotTried) mqtt->note = probe_mqtt_name(r->mqtt);
+}
+
 void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
 {
     if (!out || !cap) return;
@@ -78,7 +100,7 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
     }
 }
 
-static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26"};
+static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28"};
 
 // The second reading a function needs, -1 for none.
 static int also_read(const ProbeFeature *feature)
@@ -184,8 +206,13 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     }
     const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
     if (proven && !feature->writes) {
-        say(why, cap, feature->read == ProbeFact_Display ? "%s drew it" : "%s read it", trial);
+        say(why, cap, feature->read == ProbeFact_Display ? "%s drew it" : feature->read >= ProbeFact_Https ? "%s reached it" : "%s read it", trial);
         return ProbeCan_Yes;
+    }
+    // The network trial says why it could not tell; that is worth more than a service T1 did not ask.
+    if (read && read->state == ProbeRead_NotTried && read->note) {
+        say(why, cap, "%s: %s", trial, read->note);
+        return ProbeCan_NotMeasured;
     }
     // A reading that was made proves its services open, whether T1 ran or not.
     if (!proven) {
@@ -249,6 +276,9 @@ size_t probe_apps_text(char *out, size_t cap, const ProbeFacts *facts)
         facts->host == ProbeHost_KaiHen ? "kaihen" : facts->host == ProbeHost_Atmosphere ? "atmosphere" : "unknown", where);
     char memory[PROBE_WHY_MAX];
     if (probe_memory_line(facts->launch, facts->free_mib, facts->shown_mib, memory, sizeof(memory))) put(out, cap, &len, "memory=%s\n", memory);
+    if (facts->network[0]) put(out, cap, &len, "network=%s\n", facts->network);
+    char rate[24];
+    if (probe_net_rate(facts->net_kbps, rate, sizeof(rate))) put(out, cap, &len, "speed=%s\n", rate);
     for (int app = 0; app < ProbeProduct_Count; app++) {
         unsigned counts[3];
         probe_apps_count(facts, (ProbeProduct)app, counts);

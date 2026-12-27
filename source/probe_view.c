@@ -222,7 +222,7 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         const int y = TOP + 12 + row++ * ROW_H;
         checkbox(canvas, LIST_X + 28, y + 4, on, t->locked);
         say(canvas, title, LIST_X + 62, y + 4, t->id, 15, on ? C_TEAL : C_FAINT);
-        const char *tag = probe_mask_has(crashed, i) ? "fell last run" : t->warning ? "acts" : t->person ? "needs you" : NULL;
+        const char *tag = probe_mask_has(crashed, i) ? "fell last run" : probe_test_network(i) ? "network" : t->warning ? "acts" : t->person ? "needs you" : NULL;
         const uint32_t tag_color = probe_mask_has(crashed, i) ? C_CORAL : t->warning ? C_AMBER : C_BLUE;
         int room = LIST_W - 122 - 28;
         if (tag) {
@@ -246,7 +246,7 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
         right(canvas, font, SIDE_X + SIDE_W - 24, TOP + 34, probe_mask_has(mask, cursor) ? "ticked" : "not ticked", 14, C_MUTED);
         int y = wrapped(canvas, title, SIDE_X + 24, TOP + 70, SIDE_W - 48, t->title, 17, C_TEXT) + 8;
         int cx = SIDE_X + 24;
-        cx += chip(canvas, font, cx, y, t->warning ? "acts on the console" : "read only", t->warning ? C_AMBER : C_TEAL) + 8;
+        cx += chip(canvas, font, cx, y, probe_test_network(cursor) ? "uses the network" : t->warning ? "acts on the console" : "read only", t->warning ? C_AMBER : C_TEAL) + 8;
         if (t->locked) chip(canvas, font, cx, y, "always runs", C_MUTED);
         else if (t->person) chip(canvas, font, cx, y, "needs you", C_BLUE);
         y += 36;
@@ -285,12 +285,13 @@ void probe_view_confirm(Canvas *canvas, Font *font, size_t index)
     Font *title = title_font(font);
     const int w = 780, h = 340, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
     dialog(canvas, x, y, w, h, C_AMBER);
-    say(canvas, title, x + 32, y + 24, "This one is not a read", 24, C_AMBER);
+    const bool net = probe_test_network(index);
+    say(canvas, title, x + 32, y + 24, net ? "This one uses the Internet" : "This one is not a read", 24, C_AMBER);
     char what[160];
     snprintf(what, sizeof(what), "%s  %s", PROBE_TESTS[index].id, PROBE_TESTS[index].title);
     fit(canvas, font, x + 32, y + 64, w - 64, what, 15, C_MUTED);
     const int ty = wrapped(canvas, font, x + 32, y + 102, w - 64, PROBE_TESTS[index].warning, 16, C_TEXT);
-    wrapped(canvas, font, x + 32, ty + 10, w - 64, "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
+    wrapped(canvas, font, x + 32, ty + 10, w - 64, net ? "The report holds no address, no network or server name and no password. Leave it unticked to stay offline." : "It undoes itself in the function that does it, and it has not been run on every firmware. If you worry about this console, leave it unticked.", 14, C_MUTED);
     int hx = x + 32;
     hint(canvas, font, &hx, y + h - 48, "A", "tick it for this run");
     hint(canvas, font, &hx, y + h - 48, "B", "leave it unticked");
@@ -410,7 +411,7 @@ void probe_view_run(Canvas *canvas, Font *font, const char *flavor, const char *
 // ---- what the apps could do ----
 
 #define APP_W 592
-#define APP_ROW 37
+#define APP_ROW 35
 
 void probe_view_apps(Canvas *canvas, Font *font, const char *flavor, const char *version, const ProbeFacts *facts, const ProbeFacts *plugin)
 {

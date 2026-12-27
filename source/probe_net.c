@@ -94,3 +94,102 @@ long probe_net_get(ProbeGet *get, char *err, size_t errcap)
     socketExit();
     return status;
 }
+
+// ---- T28: one page, then a short rate ----
+
+#define MEASURE_MS    5000u
+#define MEASURE_BYTES (8u * 1024u * 1024u)
+#define MEASURE_GETS  60
+
+typedef struct {
+    ProbeNetTick tick;
+    void        *ctx;
+    bool         stopped;
+    uint64_t     bytes;
+} Measure;
+
+static size_t on_count(char *data, size_t size, size_t n, void *ctx)
+{
+    (void)data;
+    Measure *m = (Measure *)ctx;
+    m->bytes += size * n;
+    return m->bytes <= 2u * MEASURE_BYTES ? size * n : 0;
+}
+
+static int on_measure(void *ctx, curl_off_t total, curl_off_t got, curl_off_t up_total, curl_off_t up)
+{
+    (void)up_total;
+    (void)up;
+    Measure *m = (Measure *)ctx;
+    if (!m->tick || m->tick(m->ctx, (uint64_t)got, (uint64_t)total)) return 0;
+    m->stopped = true;
+    return 1;
+}
+
+static ProbeHttps outcome_of(CURLcode rc)
+{
+    switch (rc) {
+    case CURLE_OK:                       return ProbeHttps_Ok;
+    case CURLE_COULDNT_RESOLVE_HOST:     return ProbeHttps_NoName;
+    case CURLE_COULDNT_CONNECT:          return ProbeHttps_NoConnect;
+    case CURLE_OPERATION_TIMEDOUT:       return ProbeHttps_Timeout;
+    case CURLE_SSL_CONNECT_ERROR:
+    case CURLE_PEER_FAILED_VERIFICATION:
+    case CURLE_SSL_CERTPROBLEM:
+    case CURLE_SSL_CACERT_BADFILE:       return ProbeHttps_Certificate;
+    default:                             return ProbeHttps_Failed;
+    }
+}
+
+void probe_net_measure(const char *page, const char *asset, ProbeNetTick tick, void *ctx, ProbeNetSpeed *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->outcome = ProbeHttps_Failed;
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return;
+    CURL *curl = curl_easy_init();
+    if (curl) {
+        Measure m = {tick, ctx, false, 0};
+        curl_easy_setopt(curl, CURLOPT_URL, page);
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);   // one host, no other
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);   // as the apps do
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "boreale-probe");
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, on_count);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &m);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, on_measure);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &m);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        CURLcode rc = curl_easy_perform(curl);
+        out->curl = (int)rc;
+        out->outcome = m.stopped ? ProbeHttps_Cancelled : outcome_of(rc);
+        if (rc == CURLE_OK) {
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out->status);
+            double appconnect = 0;
+            curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME, &appconnect);
+            out->handshake_ms = (unsigned)(appconnect * 1000.0);
+            if (out->status != 200) out->outcome = ProbeHttps_Refused;
+        }
+        if (out->outcome == ProbeHttps_Ok) {
+            m.bytes = 0;
+            curl_easy_setopt(curl, CURLOPT_URL, asset);
+            const u64 t0 = armGetSystemTick();
+            u64 ms = 0;
+            for (int i = 0; i < MEASURE_GETS && ms < MEASURE_MS && m.bytes < MEASURE_BYTES; i++) {
+                rc = curl_easy_perform(curl);
+                long status = 0;
+                curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+                ms = armTicksToNs(armGetSystemTick() - t0) / 1000000ULL;
+                if (rc != CURLE_OK || status != 200) break;
+                out->bytes = m.bytes;
+                out->ms = (unsigned)ms;
+            }
+            if (out->ms) out->kbps = (unsigned)(out->bytes * 8u / out->ms);
+        }
+        curl_easy_cleanup(curl);
+    }
+    curl_global_cleanup();
+}

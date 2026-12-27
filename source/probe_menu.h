@@ -40,6 +40,8 @@ extern const size_t        PROBE_TEST_COUNT;
 // Index of a trial by its id ("T21"), or PROBE_TEST_COUNT when unknown.
 size_t probe_test_index(const char *id);
 bool   probe_test_acts(size_t index);
+// It changes nothing but speaks on the network: asked for like one that acts, said as what it is.
+bool   probe_test_network(size_t index);
 // False for a trial about something this console does not have (kaiHEN's, on a
 // Switch 1): it is neither listed, run nor reported.
 bool   probe_test_applies(size_t index, ProbeHost host);

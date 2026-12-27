@@ -35,6 +35,7 @@ the trial in progress and a progress bar.
 | A | tick or untick (a trial that acts asks first) | | back to the list |
 | X | the defaults | | what the apps could do |
 | Y | every read (T13 included), or back to the defaults | | |
+| ZR | every trial one console can run (not T22, T23); each that acts asks: A ticks, B leaves it out, + stops asking | | |
 | L / R | previous / next tab | | R: the run's journal |
 | + | run | | quit |
 | B or - | quit | skip the trial that is waiting for you (T13, T20 to T23) | quit |
@@ -255,6 +256,7 @@ the trial ends and the next one starts.
 | T30 | What a save backup, the album and the clock screens read: how many files the album holds, how many accounts and saves (64 at most), whether the clocks answer. No name, file or time is logged | `caps:a`, `acc`, `fsp-srv`, `time` |
 | T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t41)); never ticked by default | `serviceDispatch` |
 | T41 (`writes`) | Unlocking through the [rescue plugin](#the-rescue-plugin-switch-2), then locking again; never ticked by default | the SD, `serviceDispatch` |
+| T42 (`acts`) | Installing a homebrew: a test folder created in `/switch`, a file written, read back, both removed; left alone if the folder is there | the SD |
 | T38, T39 (`writes`) | Unlinking the phone app and deleting the parental controls, which cannot be undone; never ticked by default | `serviceDispatch` |
 | T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
@@ -396,8 +398,10 @@ restarted. Run it from the album and from over a game. Not run on a console yet.
 
 Each one is ticked alone, after its own confirmation, for one run: it is never
 saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the
-screen. They go from the most harmless to the most sensitive; run them one at a
-time the first time.
+screen. **ZR** asks for each of them in turn, so one run can do them all. T40
+runs first, then T41; after them the settings, from the most harmless to the most
+sensitive, then the plugin (T24) and what cannot be undone. If T41 was ticked and
+does not prove the rescue (with a PIN set), nothing else is written in that run.
 
 | Id | What is changed, then put back | Command |
 |---|---|---|
@@ -408,12 +412,14 @@ time the first time.
 | T35 | The network clock, 90 s ahead | `time:s` |
 | T36 | A temporary unlock with the stored PIN, then the lock | 1201, 1007 |
 | T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
-| T40 | The PIN set to 0000 without that screen, read back, then yours put back | 1203, 1208 |
+| T40 | The PIN set to 0000 without that screen, read back, then yours put back. With no PIN, 0000 is set and stays | 1203, 1208 |
 
-**Never locked out.** A console may have no PIN and no parental controls: then
-no PIN is created (T40) and nothing that restricts is written (VR, level, custom
-settings, play timer, unlock): the line says `blocked`. Only T37 can set one,
-and only if you type it.
+**Never locked out.** The only PIN the probe sets is **0000**, so that the
+controls can always be turned off by hand in the settings. A console may have no
+PIN and no parental controls: then **T40 sets 0000 and leaves it** (untried on a
+console); without it, nothing that restricts is written (VR, level, custom
+settings, play timer, unlock): the line says `blocked`. On T37's screen, type
+0000.
 
 T40 keeps the PIN read before in memory only, to put it back: it is never
 written to the card, logged or shown. 1203's input is not documented (PlayGuard

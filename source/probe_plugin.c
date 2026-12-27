@@ -9,7 +9,8 @@
 
 static const char *const READ_KEYS[ProbeFact_Count] = {"parental", "timer", "play-log", "apps", "ncm", "spl", "display", "https", "lantern", "mqtt", "sdfile",
     "album", "saves", "clock", "w-rating", "w-vr", "w-level", "w-custom", "w-alarm", "w-counter", "w-timer", "w-clock",
-    "w-unlock", "w-pin", "w-unpair", "w-delete", "w-pin-direct", "w-rescue"};
+    "w-unlock", "w-pin", "w-unpair", "w-delete", "w-pin-direct", "w-rescue",
+    "w-homebrew"};
 
 const char *probe_plugin_read_key(ProbeFactId id)
 {

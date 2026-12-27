@@ -421,9 +421,10 @@ ProbeWriteResult probe_pin_run(const ProbePinOps *ops)
     bool kept = false;
     if (!ops->may_run(ops->ctx, "pin.direct")) r.outcome = ProbeWritten_Fell;
     else if ((r.rc = ops->get(ops->ctx, old)) != 0) r.outcome = ProbeWritten_Unread;
-    else if (!old[0]) {   // never create a PIN where there is none
-        r.outcome = ProbeWritten_Blocked;
-        r.note = "no PIN is set: none is created";
+    else if (!old[0]) {   // none: the known one is set, and stays, so that it can be undone by hand
+        ops->log(ops->ctx, true, "pin: none is set. Setting " PROBE_TEST_PIN " and leaving it: that is your PIN from now");
+        r.rc = pin_set(ops, PROBE_TEST_PIN, "the test PIN " PROBE_TEST_PIN, &kept);
+        r.outcome = r.rc ? ProbeWritten_Refused : kept ? ProbeWritten_Proven : ProbeWritten_Ignored;
     } else if (!pin_usable(old)) r.outcome = ProbeWritten_Unread;
     else if ((r.rc = pin_set(ops, old, "yours written back", &kept)) != 0 || !kept) {
         // The value in place first: a console that refuses it is not changed.

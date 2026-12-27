@@ -276,6 +276,7 @@ void probe_view_menu(Canvas *canvas, Font *font, const char *flavor, const char 
     hint(canvas, font, &x, FOOT_Y, "A", "tick");
     hint(canvas, font, &x, FOOT_Y, "X", "defaults");
     hint(canvas, font, &x, FOOT_Y, "Y", "every read");
+    hint(canvas, font, &x, FOOT_Y, "ZR", "every trial");
     hint(canvas, font, &x, FOOT_Y, "B", "quit");
     hint(canvas, font, &x, FOOT_Y, "+", "run");
     char sel[96];

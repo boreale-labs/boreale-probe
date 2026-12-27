@@ -1073,11 +1073,26 @@ static ProbeWriteOps write_ops(void)
     return ops;
 }
 
+// Set when this run's T41 did not prove the rescue: no write follows it.
+static bool s_rescue_failed;
+
+#define HELD "held: T41 did not prove the rescue"
+
+static bool write_held(const char *trial)
+{
+    if (!s_rescue_failed) return false;
+    probe_logl(&s_log, ProbeLevel_Warning, "%s nothing written: T41 did not prove the rescue in this run", trial);
+    result(HELD);
+    t_end(trial);
+    return true;
+}
+
 // The settings of one trial, in order. The first write of a run saves every
 // value that can be read.
 static void write_trial(const char *trial, const char *what, ProbeWriteId first, ProbeWriteId last)
 {
     t_begin(trial, what);
+    if (write_held(trial)) return;
     s_write_trial = trial;
     const ProbeWriteOps ops = write_ops();
     char said[PROBE_RESULT_MAX] = "";
@@ -1119,6 +1134,8 @@ static void t36_write_unlock(void) { write_trial("T36", "write: unlock with the 
 static void t37_write_pin(void)
 {
     t_begin("T37", "write: the system's PIN screen");
+    if (write_held("T37")) return;
+    probe_log(&s_log, "T37 if the screen opens, type " PROBE_TEST_PIN " (or leave with B)");
     if (!step_may_run("T37", "pin")) {
         result("skipped: it stopped here once");
         t_end("T37");
@@ -1159,6 +1176,39 @@ static void t40_write_pin_direct(void)
     result(r.outcome == ProbeWritten_NotBack || r.outcome == ProbeWritten_Fell ? "pin %s: try " PROBE_TEST_PIN ", else T39" : "pin %s",
            probe_written_name(r.outcome));
     t_end("T40");
+}
+
+// T42: what installing a homebrew takes on the card, and nothing else touched.
+#define HOMEBREW_DIR  "/switch/boreale-probe-test"
+#define HOMEBREW_FILE HOMEBREW_DIR "/test.nro"
+
+static void t42_homebrew(void)
+{
+    t_begin("T42", "SD card: a homebrew folder added, read back, removed");
+    FsDirEntryType type;
+    static const char body[] = "boreale-probe test file";
+    ProbeRead *homebrew = &s_facts.reads[ProbeFact_WHomebrew];
+    if (!s_sd.fs_open || R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, HOMEBREW_DIR, &type))) {
+        *homebrew = (ProbeRead){ProbeRead_NotTried, 0, "no card, or the test folder is there already"};
+        result("left alone");
+        t_end("T42");
+        return;
+    }
+    Result rc = fsFsCreateDirectory(&s_sd.fs, HOMEBREW_DIR);
+    bool same = false;
+    if (R_SUCCEEDED(rc) && sd_write_text(HOMEBREW_FILE, body, sizeof(body) - 1)) {
+        char back[sizeof(body)] = {0};
+        same = sd_read_text(HOMEBREW_FILE, back, sizeof(back)) == sizeof(body) - 1 && !memcmp(back, body, sizeof(body) - 1);
+    }
+    fsFsDeleteFile(&s_sd.fs, HOMEBREW_FILE);
+    const Result gone = fsFsDeleteDirectory(&s_sd.fs, HOMEBREW_DIR);
+    fsFsCommit(&s_sd.fs);
+    const bool ok = same && R_SUCCEEDED(gone);
+    fact(ProbeFact_WHomebrew, ok, R_FAILED(rc) ? rc : gone, ok ? NULL : same ? "written, but not removed" : "not written as sent");
+    probe_logl(&s_log, ok ? ProbeLevel_Info : ProbeLevel_Warning, "T42 create rc=%s read back=%s removed rc=%s", RC(rc),
+               same ? "as written" : "no", RC(gone));
+    result(ok ? "added and removed" : "failed");
+    t_end("T42");
 }
 
 // ---- kaiHEN plugins: started from here, never with kaiHEN ----
@@ -1258,6 +1308,7 @@ static void t41_rescue(void)
     t_begin("T41", "write: unlock through the rescue plugin");
     s_write_trial = "T41";
     if (!step_may_run("T41", "rescue")) {
+        s_rescue_failed = true;
         result("skipped: it stopped here once");
         t_end("T41");
         return;
@@ -1281,6 +1332,8 @@ static void t41_rescue(void)
     const ProbeRescued r = probe_rescue_trial(&ops);
     state_step(NULL);
     probe_facts_rescue(&s_facts, r);
+    // Blocked: no PIN or already unlocked, so no one to lock out.
+    s_rescue_failed = r != ProbeRescued_Proven && r != ProbeRescued_Blocked;
     result("rescue %s", probe_rescued_name(r));
     t_end("T41");
 }
@@ -1885,7 +1938,7 @@ static void t24_plugin(void)
     static const char *const WRITE_TRIALS[] = {"T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36"};
     unsigned writes = 0;
     for (int i = 0; i < ProbeWrite_Count; i++)
-        if (probe_mask_has(s_run.mask, probe_test_index(WRITE_TRIALS[i]))) writes |= 1u << i;
+        if (!s_rescue_failed && probe_mask_has(s_run.mask, probe_test_index(WRITE_TRIALS[i]))) writes |= 1u << i;
     char arm[128];
     const size_t arm_len = probe_plugin_arm_text(arm, sizeof(arm), writes);
     if (writes) probe_log(&s_log, "T24 the plugin is asked for the ticked writes too (0x%03X)", writes);
@@ -2189,9 +2242,9 @@ typedef void (*TestFn)(void);
 // The order of PROBE_TESTS (probe_menu.c).
 static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t30_reads, t12_resources,
-    t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
-    t28_network, t29_sd, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
-    t37_write_pin, t40_write_pin_direct, t41_rescue, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
+    t17_running_application, t18_syscalls, t19_plugin_status, t27_pctl_forced, t20_led, t21_home_block, t26_display,
+    t28_network, t29_sd, t42_homebrew, t40_write_pin_direct, t41_rescue, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
+    t37_write_pin, t24_plugin, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -2208,6 +2261,7 @@ static void run_selected(ProbeMask mask)
     s_have_run = false;
     s_have_plugin = false;
     s_backup_taken = false;
+    s_rescue_failed = false;
     build_context();
     s_facts.host = s_host;
     s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());
@@ -2855,6 +2909,23 @@ static ProbeMask menu(const char *notice, ProbeMask start)
             s_view.mask = (s_view.mask & reads) == reads ? probe_mask_for(probe_mask_defaults(), s_host) : reads;
             break;
         }
+        case PKey_ZR:   // every trial one console can run; each that acts still asks
+            for (size_t i = 0; i < PROBE_TEST_COUNT && !s_closing; i++) {
+                if (!probe_test_applies(i, s_host) || PROBE_TESTS[i].ask_each || probe_mask_has(s_view.mask, i)) continue;
+                if (!probe_test_acts(i)) {
+                    s_view.mask = probe_mask_toggle(s_view.mask, i);
+                    continue;
+                }
+                s_view.cursor = i;
+                s_view.focus = (float)i;
+                s_view.scene = Scene_Confirm;
+                present(false);
+                PKey c = wait_key();
+                while (c != PKey_A && c != PKey_B && c != PKey_Plus && !s_closing) c = wait_key();
+                if (c == PKey_Plus) break;
+                if (c == PKey_A) s_view.mask = probe_mask_confirmed(s_view.mask, i);
+            }
+            break;
         case PKey_A:
             if (probe_test_acts(s_view.cursor) && !probe_mask_has(s_view.mask, s_view.cursor)) {
                 s_view.scene = Scene_Confirm;   // a trial that acts is ticked only after this

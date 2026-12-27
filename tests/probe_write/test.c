@@ -169,9 +169,12 @@ static void pins(void)
     p = (Pin){.pin = "4721", .old = "4721", .lose_old = true};
     r = probe_pin_run(&ops);
     CHECK(r.outcome == ProbeWritten_NotBack && !strcmp(p.pin, PROBE_TEST_PIN));
-    p = (Pin){0};   // none before: none is created
+    p = (Pin){0};   // none before: the known one is set and stays
     r = probe_pin_run(&ops);
-    CHECK(r.outcome == ProbeWritten_Blocked && !p.sets && !p.pin[0]);
+    CHECK(r.outcome == ProbeWritten_Proven && p.sets == 1 && !strcmp(p.pin, PROBE_TEST_PIN));
+    p = (Pin){.refuse = 0xF601};
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Refused && !p.pin[0]);
     p = (Pin){.pin = "ab", .old = "ab"};   // not a PIN as known: not written over
     r = probe_pin_run(&ops);
     CHECK(r.outcome == ProbeWritten_Unread && !p.sets);

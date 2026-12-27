@@ -49,9 +49,9 @@ const ProbeFeature PROBE_FEATURES[] = {
     {PK, "pulka.download",           "Download a file to the SD card",   {"fsp-srv"},  ProbeFact_SdFile,    false, NULL},
     {PK, "pulka.games",              "List the installed games",         {"ns:am2"},   ProbeFact_AppList,   false, NULL},
     {PK, "pulka.updates",            "See installed updates and add-ons", {"ncm"},     ProbeFact_Ncm,       false, NULL},
-    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, "not tried: it installs content"},
-    {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  "not tried: cannot be undone"},
-    {PK, "pulka.homebrew",           "Install homebrew on the SD card",  {"fsp-srv", BSD, "ssl"}, -1,       true,  NULL},
+    {PK, "pulka.install",            "Install a game",                   {"ns:am2", "ncm", "es", "spl:mig"}, ProbeFact_Ncm, true, "needs a test title of ours: not built yet"},
+    {PK, "pulka.delete",             "Delete a game",                    {"ns:am2"},   -1,                  true,  "needs a test title of ours: not built yet"},
+    {PK, "pulka.homebrew",           "Install homebrew on the SD card",  {"fsp-srv", BSD, "ssl"}, ProbeFact_WHomebrew, true, NULL},
     {PK, "pulka.saves",              "Back up game saves",               {"acc:u0", "fsp-srv"}, ProbeFact_Saves, false, NULL},
     {PK, "pulka.play-time",          "Show the time spent per game",     {"pdm:qry"},  ProbeFact_PlayLog,   false, NULL},
     {PK, "pulka.comm",               "Follow the communication restriction", {PCTL_ANY}, ProbeFact_PctlRead, false, NULL},
@@ -131,7 +131,7 @@ void probe_platform_line(const ProbeFacts *facts, char *out, size_t cap)
 }
 
 static const char *const FACT_TRIAL[ProbeFact_Count] = {"T2", "T4", "T3", "T14", "T25", "T25", "T26", "T28", "T28", "T28", "T29",
-    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41"};
+    "T30", "T30", "T30", "T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42"};
 
 static bool is_write(int fact) { return fact >= ProbeFact_WRating && fact < ProbeFact_Count; }
 
@@ -289,7 +289,8 @@ ProbeCan probe_feature_verdict(const ProbeFeature *feature, const ProbeFacts *fa
     }
     const bool proven = read && read->state == ProbeRead_Ok && (!also || also->state == ProbeRead_Ok);
     if (proven && feature->writes && is_write(feature->read)) {
-        if (feature->read == ProbeFact_WUnpair || feature->read == ProbeFact_WDelete) say(why, cap, "%s did it, and read it back gone", trial);
+        if (feature->read == ProbeFact_WHomebrew) say(why, cap, "%s added it, read it back and removed it", trial);
+        else if (feature->read == ProbeFact_WUnpair || feature->read == ProbeFact_WDelete) say(why, cap, "%s did it, and read it back gone", trial);
         else say(why, cap, "%s changed it and put it back", trial);
         return ProbeCan_Yes;
     }

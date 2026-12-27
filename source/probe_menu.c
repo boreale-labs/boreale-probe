@@ -19,6 +19,8 @@
     "Uses the Internet: it fetches from boreale.dev, our site, with no console id and no account. No Nintendo server. On your network it looks for a Lantern server and, if your apps have a broker set, signs in and publishes nothing. B stops it."
 #define ACTS_SD \
     "Writes a test file of up to 512 MB in the probe's folder, reads it back and erases it, keeping 1 GB free. It also sizes an empty file at 4 GB to learn the card's format. No other file is touched. B stops it."
+#define ACTS_HOMEBREW \
+    "Creates /switch/boreale-probe-test with a small file, reads it back and removes both. Left alone if the folder is there already."
 #define ACTS_PLUGIN \
     "Starts the boreale-probe plugin you copied to /kaihen/plugins. It only reads. If it freezes, restart the console; it does not start with kaiHEN."
 // The writes (probe_write.h). Each one: the value is read and saved on the card,
@@ -30,9 +32,9 @@
 #define ACTS_W_TIMER "Rewrites the play timer's block, changing the limit of the day after tomorrow only. Needs a PIN; left alone while the timer counts." W_HOW
 #define ACTS_W_CLOCK "Moves the network clock 90 s ahead, then back. The console's time shows it for a moment."
 #define ACTS_W_UNLOCK "Unlocks parental controls with the PIN stored on the console, then locks again at once. The PIN is never shown or written down."
-#define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours, or locks a console that had none: remember it, or leave with B."
-#define ACTS_W_PIN_DIRECT "Sets the PIN to 0000 without the system's screen, reads it back, then puts yours back. If that fails, try 0000; T39 removes the controls without a PIN. Not run with no PIN."
-#define ACTS_W_RESCUE "Writes the RESCUE file, waits for the rescue plugin to unlock with the PIN, then locks again. Not run with no PIN; needs the plugin on the card and kaiHEN restarted."
+#define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours, or locks a console that had none: type 0000, or leave with B."
+#define ACTS_W_PIN_DIRECT "Sets the PIN to 0000 without the system's screen. Yours is put back after. With NO PIN, 0000 is set and STAYS: turn the controls off in the settings with it."
+#define ACTS_W_RESCUE "Writes the RESCUE file, waits for the rescue plugin to unlock with the PIN, then locks again. Not run with no PIN; needs the plugin on the card. If it fails, the writes of this run are held."
 #define ACTS_W_UNPAIR "Unlinks the phone app from this console. Nothing here can link it again, and Nintendo says unlinking removes the console's restrictions too."
 #define ACTS_W_DELETE "Deletes every parental control and the PIN, as the system settings do. Nothing here can put them back: you would set them up again."
 #define ACTS_LINK \
@@ -52,13 +54,15 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T17", "Which game runs, by every source an NRO can ask",                NULL, 1,  false, true,  false, false, false},
     {"T18", "Eight harmless supervisor calls",                                 NULL, 1,  false, true,  false, false, false},
     {"T19", "/kaihen/plugin-status.txt and the plugins HEN lists",            NULL, 1,  false, true,  false, false, false},
-    {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false, false},
     {"T27", "Parental controls: every known read, forced",              NULL, 2,  false, false, false, false, false},
     {"T20", "HOME-button LED of the paired controllers (you watch it)",       ACTS_LED,  14, false, false, true, false, false},
     {"T21", "HOME-button block: three windows, you press HOME in each",       ACTS_HOME, 32, false, false, true, false, false},
     {"T26", "Display: a moving scene, as PlayGuard and Pulka draw",           ACTS_DISPLAY, 9, false, false, false, false, false},
     {"T28", "Network: HTTPS, a Lantern server, your MQTT broker",            ACTS_NET,  30, false, false, false, false, false},
     {"T29", "SD card: a large file written, read back, erased",         ACTS_SD,   40, false, false, false, false, false},
+    {"T42", "SD card: a homebrew folder added in /switch, then removed",  ACTS_HOMEBREW, 2, false, false, false, false, false},
+    {"T40", "WRITE: set PIN 0000 without the system screen",          ACTS_W_PIN_DIRECT, 4, false, false, false, false, true},
+    {"T41", "WRITE: unlock through the rescue plugin, lock again",     ACTS_W_RESCUE, 20, false, false, false, false, true},
     {"T31", "WRITE: rating body and VR restriction",                  ACTS_W_RATING,  6, false, false, false, false, true},
     {"T32", "WRITE: restriction level and custom settings",           ACTS_W_LEVEL,   8, false, false, false, false, true},
     {"T33", "WRITE: time-is-up alarm and timer counter",              ACTS_W_ALARM,   6, false, false, false, false, true},
@@ -66,8 +70,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T35", "WRITE: the network clock",                               ACTS_W_CLOCK,   4, false, false, false, false, true},
     {"T36", "WRITE: unlock with your PIN, then lock again",           ACTS_W_UNLOCK,  5, false, false, false, false, true},
     {"T37", "WRITE: the system's screen that sets the PIN",           ACTS_W_PIN,    60, false, false, true,  false, true},
-    {"T40", "WRITE: set PIN 0000 without the system screen",          ACTS_W_PIN_DIRECT, 4, false, false, false, false, true},
-    {"T41", "WRITE: unlock through the rescue plugin, lock again",     ACTS_W_RESCUE, 20, false, false, false, false, true},
+    {"T24", "kaiHEN plugin: the services from a program of its own",        ACTS_PLUGIN, 40, false, false, false, false, false},
     {"T38", "WRITE, FINAL: unlink the phone app",                     ACTS_W_UNPAIR,  4, false, false, false, false, true},
     {"T39", "WRITE, FINAL: delete the parental controls",             ACTS_W_DELETE,  4, false, false, false, false, true},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},

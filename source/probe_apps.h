@@ -58,6 +58,7 @@ typedef enum {
     ProbeFact_WDelete,
     ProbeFact_WPinDirect,  // T40
     ProbeFact_WRescue,     // T41
+    ProbeFact_WHomebrew,   // T42
     ProbeFact_Count,
 } ProbeFactId;
 

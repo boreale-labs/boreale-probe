@@ -119,8 +119,61 @@ static void finals(void)
     r = probe_final_run(&ops, ProbeFinal_Delete, NULL);   // no backup, nothing sent
     CHECK(r.outcome == ProbeWritten_NotSaved && !f.acts);
     b.pending = 1u << ProbeWrite_Level;
-    r = probe_final_run(&ops, ProbeFinal_Delete, &b);
+    r = probe_final_run(&ops, ProbeFinal_Unpair, &b);
     CHECK(r.outcome == ProbeWritten_Blocked && !f.acts);
+    r = probe_final_run(&ops, ProbeFinal_Delete, &b);   // the way out stays open
+    CHECK(r.outcome == ProbeWritten_Proven && f.acts == 1);
+}
+
+typedef struct {
+    char     pin[PROBE_PIN_MAX], old[PROBE_PIN_MAX];
+    uint32_t refuse;
+    bool     lose_old;   // accepts the test PIN, then nothing else
+    int      sets;
+} Pin;
+
+static uint32_t p_get(void *ctx, char *pin)
+{
+    strcpy(pin, ((Pin *)ctx)->pin);
+    return 0;
+}
+
+static uint32_t p_set(void *ctx, const char *pin)
+{
+    Pin *p = ctx;
+    p->sets++;
+    if (p->refuse) return p->refuse;
+    if (p->lose_old && !strcmp(p->pin, PROBE_TEST_PIN)) return 0;
+    strcpy(p->pin, pin);
+    return 0;
+}
+
+static bool p_may(void *ctx, const char *step) { (void)ctx; (void)step; return true; }
+static void p_step(void *ctx, const char *step) { (void)ctx; (void)step; }
+static void p_log(void *ctx, bool warning, const char *line)
+{
+    (void)warning;
+    CHECK(!strstr(line, ((Pin *)ctx)->old) || !((Pin *)ctx)->old[0]);   // the PIN read is never logged
+}
+
+static void pins(void)
+{
+    Pin p = {.pin = "4721", .old = "4721"};
+    const ProbePinOps ops = {.ctx = &p, .get = p_get, .set = p_set, .may_run = p_may, .step = p_step, .log = p_log};
+    ProbeWriteResult r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Proven && p.sets == 3 && !strcmp(p.pin, "4721"));
+    p = (Pin){.pin = "4721", .old = "4721", .refuse = 0xF601};   // refused at the first write: unchanged
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Refused && p.sets == 1 && !strcmp(p.pin, "4721"));
+    p = (Pin){.pin = "4721", .old = "4721", .lose_old = true};
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_NotBack && !strcmp(p.pin, PROBE_TEST_PIN));
+    p = (Pin){0};   // none before: none is created
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Blocked && !p.sets && !p.pin[0]);
+    p = (Pin){.pin = "ab", .old = "ab"};   // not a PIN as known: not written over
+    r = probe_pin_run(&ops);
+    CHECK(r.outcome == ProbeWritten_Unread && !p.sets);
 }
 
 int main(void)
@@ -202,6 +255,7 @@ int main(void)
     CHECK(!strcmp(line, "level: refused (0x0000F601)"));
 
     finals();
+    pins();
 
     if (!s_failed) printf("probe_write\n");
     return s_failed ? 1 : 0;

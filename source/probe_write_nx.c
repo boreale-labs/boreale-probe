@@ -118,13 +118,15 @@ static uint32_t console_write(void *ctx, ProbeWriteId id, const uint8_t *value)
 static const char *console_blocked(void *ctx, ProbeWriteId id)
 {
     (void)ctx;
-    const bool timer = id == ProbeWrite_Alarm || id == ProbeWrite_Counter || id == ProbeWrite_Timer;
-    if (!timer && id != ProbeWrite_Unlock) return NULL;
+    // The rating body and the clock restrict nothing.
+    if (id == ProbeWrite_Rating || id == ProbeWrite_Clock) return NULL;
     Result rc = 0;
     u32 pin = 0;
-    const Result pin_rc = pctl_get(1206, &pin, sizeof(pin));
+    // Nothing that restricts is written without a PIN to lift it with.
+    if (R_FAILED(pctl_get(1206, &pin, sizeof(pin))) || !pin) return "no PIN is set";
+    const bool timer = id == ProbeWrite_Alarm || id == ProbeWrite_Counter || id == ProbeWrite_Timer;
+    if (!timer && id != ProbeWrite_Unlock) return NULL;
     if (id == ProbeWrite_Unlock) {
-        if (R_FAILED(pin_rc) || !pin) return "no PIN is set";
         if (flag(1006, &rc) || R_FAILED(rc)) return "already unlocked, or unreadable";
         return NULL;
     }
@@ -134,7 +136,6 @@ static const char *console_blocked(void *ctx, ProbeWriteId id)
     if (id == ProbeWrite_Counter && (enabled || unlocked)) return "the timer counts or is unlocked: left alone";
     if ((enabled || restricted) && !unlocked) return "the timer counts: unlock it first";
     if (id == ProbeWrite_Timer) {
-        if (R_SUCCEEDED(pin_rc) && !pin) return "no PIN is set";
         u16 block[PT_U16_COUNT] = {0};
         if (R_SUCCEEDED(pctl_get(145601, block, sizeof(block))) && !pt_plausible(block))
             return "a block this version does not know";
@@ -174,6 +175,44 @@ uint32_t probe_write_pin_set(bool *set)
     const Result rc = pctl_get(1206, &length, sizeof(length));
     *set = length != 0;
     return rc;
+}
+
+// GetPinCode (1208) and SetPinCode (1203). 1203's input is not documented: it is
+// sent as 1201 takes the PIN, NUL-terminated in a pointer buffer.
+static uint32_t console_pin_get(void *ctx, char *pin)
+{
+    (void)ctx;
+    memset(pin, 0, PROBE_PIN_MAX);
+    bool set = false;
+    Result rc = probe_write_pin_set(&set);
+    if (R_FAILED(rc) || !set) return rc;
+    u32 len = 0;
+    rc = pctl_ops_reinit();
+    if (R_FAILED(rc)) return rc;
+    rc = serviceDispatchOut(pctlGetServiceSession_Service(), 1208, len,
+        .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_Out },
+        .buffers      = { { pin, PROBE_PIN_MAX } });
+    pctl_ops_exit();
+    pin[PROBE_PIN_MAX - 1] = '\0';
+    return rc;
+}
+
+static uint32_t console_pin_set(void *ctx, const char *pin)
+{
+    (void)ctx;
+    Result rc = pctl_ops_reinit();
+    if (R_FAILED(rc)) return rc;
+    rc = serviceDispatch(pctlGetServiceSession_Service(), 1203,
+        .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_In },
+        .buffers      = { { pin, strlen(pin) + 1 } });
+    pctl_ops_exit();
+    return rc;
+}
+
+void probe_pin_console(ProbePinOps *ops)
+{
+    ops->get = console_pin_get;
+    ops->set = console_pin_set;
 }
 
 void probe_write_console(ProbeWriteOps *ops)

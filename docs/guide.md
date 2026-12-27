@@ -6,7 +6,7 @@ short report on the SD card. It opens on a list of the trials, each with a box
 to tick, shows the results as they come in and ends on a summary. It is a
 development tool: no app installs it on its own.
 
-It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t39)).
+It **reads only**, unless you tick a trial marked `writes` ([below](#the-write-trials-t31-to-t40)).
 Seven other trials, marked `acts`, do something and undo it. T24 starts the probe's own kaiHEN plugin ([below](#the-kaihen-plugin-switch-2)). T20 and T21 light
 the HOME button of the paired controllers and block HOME for a few seconds. T22
 and T23 take the console off its Wi-Fi for a few minutes, to measure a direct
@@ -222,7 +222,7 @@ the trial ends and the next one starts.
 | T3 | The newest entries of the play log | `pdm:qry` |
 | T4 | The play timer: limit, remaining time, state (set a limit first, in the Parental Controls app or on the console) | `pctl_play_timer_query`, `pctl_play_timer_sample` |
 | T30 | What a save backup, the album and the clock screens read: how many files the album holds, how many accounts and saves (64 at most), whether the clocks answer. No name, file or time is logged | `caps:a`, `acc`, `fsp-srv`, `time` |
-| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t39)); never ticked by default | `serviceDispatch` |
+| T31 to T37 (`writes`) | Can a homebrew change each setting PlayGuard changes ([below](#the-write-trials-t31-to-t40)); never ticked by default | `serviceDispatch` |
 | T38, T39 (`writes`) | Unlinking the phone app and deleting the parental controls, which cannot be undone; never ticked by default | `serviceDispatch` |
 | T27 | Every documented read of the parental controls, sent as it is, whatever firmware it is documented for ([below](#t27-the-forced-reads)); not ticked by default | `serviceDispatch` |
 | T11 | Which build ran (`switch1` or `switch2`) and how it was started | the log's first lines |
@@ -360,7 +360,7 @@ stops answering but the program lives, nothing can be drawn any more: the run
 goes on to the report, any button then leaves, and the console should be
 restarted. Run it from the album and from over a game. Not run on a console yet.
 
-### The write trials (T31 to T39)
+### The write trials (T31 to T40)
 
 Each one is ticked alone, after its own confirmation, for one run: it is never
 saved in `probe.conf`, never ticked by **X** or **Y**, and never run without the
@@ -376,6 +376,18 @@ time the first time.
 | T35 | The network clock, 90 s ahead | `time:s` |
 | T36 | A temporary unlock with the stored PIN, then the lock | 1201, 1007 |
 | T37 | The system's own PIN screen. **A PIN typed there replaces yours**; B leaves it | `pctlauth` |
+| T40 | The PIN set to 0000 without that screen, read back, then yours put back | 1203, 1208 |
+
+**Never locked out.** A console may have no PIN and no parental controls: then
+no PIN is created (T40) and nothing that restricts is written (VR, level, custom
+settings, play timer, unlock): the line says `blocked`. Only T37 can set one,
+and only if you type it.
+
+T40 keeps the PIN read before in memory only, to put it back: it is never
+written to the card, logged or shown. 1203's input is not documented (PlayGuard
+saw it refused on a Switch 1): the PIN is sent as 1201 takes it, and first
+yours, unchanged. If yours cannot be put back, or the run stops half way, try
+0000; if it is refused, T39 removes parental controls without any PIN.
 
 For T31 to T36, in this order:
 

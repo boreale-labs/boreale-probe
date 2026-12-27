@@ -287,7 +287,9 @@ ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, 
         put_u32(custom, LEVEL_CUSTOM);
         if (backup->pending >> ProbeWrite_Level & 1u) memcpy(level, backup->value[ProbeWrite_Level], 4);
         else r.rc = ops->read(ops->ctx, ProbeWrite_Level, level);
-        if (r.rc) r.outcome = ProbeWritten_Unread;
+        r.note = ops->blocked(ops->ctx, ProbeWrite_Custom);
+        if (r.note) r.outcome = ProbeWritten_Blocked;
+        else if (r.rc) r.outcome = ProbeWritten_Unread;
         else if (!may(ops, ProbeWrite_Level) || !may(ops, id)) r.outcome = ProbeWritten_Fell;
         else if (get_u32(level) == LEVEL_CUSTOM) r = one(ops, backup, id, weekday);
         else if (!keep(ops, backup, ProbeWrite_Level, level)) r.outcome = ProbeWritten_NotSaved;
@@ -351,7 +353,7 @@ ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, con
     ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
     bool there = false;
     if (!backup) r.outcome = ProbeWritten_NotSaved;
-    else if (backup->pending) {
+    else if (which != ProbeFinal_Delete && backup->pending) {
         r.outcome = ProbeWritten_Blocked;
         r.note = "a value is still to be put back: tick its write trial first";
     } else if (!ops->may_run(ops->ctx, PROBE_FINALS[which].key)) r.outcome = ProbeWritten_Fell;
@@ -380,5 +382,67 @@ ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, con
     else if (r.rc) snprintf(line, sizeof(line), "%s: %s (0x%08X)", PROBE_FINALS[which].key, probe_written_name(r.outcome), (unsigned)r.rc);
     else snprintf(line, sizeof(line), "%s: %s", PROBE_FINALS[which].key, probe_written_name(r.outcome));
     ops->log(ops->ctx, r.outcome != ProbeWritten_Proven, line);
+    return r;
+}
+
+// ---- the PIN, directly ----
+
+// One write of the PIN, read back. `what`: for the log, never the PIN read.
+static uint32_t pin_set(const ProbePinOps *ops, const char *pin, const char *what, bool *kept)
+{
+    char now[PROBE_PIN_MAX] = {0}, line[128];
+    ops->step(ops->ctx, "pin.direct");
+    const uint32_t rc = ops->set(ops->ctx, pin);
+    ops->step(ops->ctx, NULL);
+    const uint32_t read = ops->get(ops->ctx, now);
+    *kept = !read && !strcmp(now, pin);
+    if (rc) snprintf(line, sizeof(line), "pin: %s refused rc=0x%08X", what, (unsigned)rc);
+    else if (read) snprintf(line, sizeof(line), "pin: %s, read back failed rc=0x%08X", what, (unsigned)read);
+    else snprintf(line, sizeof(line), "pin: %s, read back: %s", what, *kept ? "as written" : "not what was written");
+    ops->log(ops->ctx, rc || !*kept, line);
+    volatile char *wipe = now;
+    for (size_t i = 0; i < sizeof(now); i++) wipe[i] = 0;
+    return rc;
+}
+
+#define PIN_LOST "pin: yours was NOT put back: try " PROBE_TEST_PIN "; if refused, T39 removes parental controls without it"
+
+// A PIN as the system's screen makes them: 4 to 8 digits.
+static bool pin_usable(const char *pin)
+{
+    const size_t n = strspn(pin, "0123456789");
+    return n >= 4 && n <= 8 && !pin[n];
+}
+
+ProbeWriteResult probe_pin_run(const ProbePinOps *ops)
+{
+    ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
+    char old[PROBE_PIN_MAX] = {0};
+    bool kept = false;
+    if (!ops->may_run(ops->ctx, "pin.direct")) r.outcome = ProbeWritten_Fell;
+    else if ((r.rc = ops->get(ops->ctx, old)) != 0) r.outcome = ProbeWritten_Unread;
+    else if (!old[0]) {   // never create a PIN where there is none
+        r.outcome = ProbeWritten_Blocked;
+        r.note = "no PIN is set: none is created";
+    } else if (!pin_usable(old)) r.outcome = ProbeWritten_Unread;
+    else if ((r.rc = pin_set(ops, old, "yours written back", &kept)) != 0 || !kept) {
+        // The value in place first: a console that refuses it is not changed.
+        // One that no longer reads as before was changed by it.
+        r.outcome = !kept ? ProbeWritten_NotBack : ProbeWritten_Refused;
+        if (!kept) ops->log(ops->ctx, true, PIN_LOST);
+    } else {
+        // Said before it is done: the log is what is left if the console stops here.
+        ops->log(ops->ctx, true, "pin: setting " PROBE_TEST_PIN " now. If the run stops here, your PIN is " PROBE_TEST_PIN);
+        r.rc = pin_set(ops, PROBE_TEST_PIN, "the test PIN " PROBE_TEST_PIN, &kept);
+        r.outcome = r.rc ? ProbeWritten_Refused : kept ? ProbeWritten_Proven : ProbeWritten_Ignored;
+        bool back = false;
+        for (int tries = 0; tries < 2 && !back; tries++) pin_set(ops, old, "yours put back", &back);
+        if (!back) {
+            r.outcome = ProbeWritten_NotBack;
+            ops->log(ops->ctx, true, PIN_LOST);
+        }
+    }
+    volatile char *wipe = old;
+    for (size_t i = 0; i < sizeof(old); i++) wipe[i] = 0;
     return r;
 }

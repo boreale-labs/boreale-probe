@@ -771,6 +771,9 @@ static void test_view(void)
         probe_view_confirm(&c, &font, probe_test_index("T39"));
         snprintf(name, sizeof(name), "confirm-delete%s", sfx);
         save_ppm(&c, name);
+        probe_view_confirm(&c, &font, probe_test_index("T40"));
+        snprintf(name, sizeof(name), "confirm-pin-direct%s", sfx);
+        save_ppm(&c, name);
         ProbeFacts written = facts;
         probe_facts_write(&written, ProbeWrite_Rating, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
         probe_facts_write(&written, ProbeWrite_Vr, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
@@ -1070,6 +1073,8 @@ static void test_apps(void)
     CHECK(can("playguard.unpair", &f, why) == ProbeCan_No);
     CHECK(probe_test_index("T37") < probe_test_index("T38") && probe_test_index("T38") < probe_test_index("T39"));
     CHECK(!(probe_mask_unasked((ProbeMask)1u << probe_test_index("T39"))));
+    probe_facts_pin(&f, &(ProbeWriteResult){ProbeWritten_Proven, 0, NULL});
+    CHECK(can("playguard.pin-direct", &f, why) == ProbeCan_Yes && strstr(why, "T40 changed it"));
     for (int i = 0; i < ProbeFact_Count; i++) f.reads[i] = (ProbeRead){ProbeRead_Ok, 0, NULL};
 
     // The screens, and the functions that need two readings.
@@ -1823,7 +1828,7 @@ static void test_writes(void)
         CHECK(probe_test_acts(i) && !PROBE_TESTS[i].default_on && !PROBE_TESTS[i].locked && !PROBE_TESTS[i].ask_each);
         all |= (ProbeMask)1u << i;
     }
-    CHECK(probe_mask_count(all) == 9);
+    CHECK(probe_mask_count(all) == 10);
     CHECK(!(probe_mask_defaults() & all) && !(probe_mask_reads() & all) && !probe_mask_unasked(all));
     ProbeConf c;
     const char *conf = "schema=1\ntests=T31,T32\nacts=T31,T34,T37\n";

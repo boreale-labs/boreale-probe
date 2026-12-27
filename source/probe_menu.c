@@ -30,7 +30,8 @@
 #define ACTS_W_TIMER "Rewrites the play timer's block, changing the limit of the day after tomorrow only. Needs a PIN; left alone while the timer counts." W_HOW
 #define ACTS_W_CLOCK "Moves the network clock 90 s ahead, then back. The console's time shows it for a moment."
 #define ACTS_W_UNLOCK "Unlocks parental controls with the PIN stored on the console, then locks again at once. The PIN is never shown or written down."
-#define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours and nothing can put the old one back: remember it, or leave with B."
+#define ACTS_W_PIN "Opens the system's PIN screen. A PIN typed there REPLACES yours, or locks a console that had none: remember it, or leave with B."
+#define ACTS_W_PIN_DIRECT "Sets the PIN to 0000 without the system's screen, reads it back, then puts yours back. If that fails, try 0000; T39 removes the controls without a PIN. Not run with no PIN."
 #define ACTS_W_UNPAIR "Unlinks the phone app from this console. Nothing here can link it again, and Nintendo says unlinking removes the console's restrictions too."
 #define ACTS_W_DELETE "Deletes every parental control and the PIN, as the system settings do. Nothing here can put them back: you would set them up again."
 #define ACTS_LINK \
@@ -64,6 +65,7 @@ const ProbeTestInfo PROBE_TESTS[] = {
     {"T35", "WRITE: the network clock",                               ACTS_W_CLOCK,   4, false, false, false, false, true},
     {"T36", "WRITE: unlock with your PIN, then lock again",           ACTS_W_UNLOCK,  5, false, false, false, false, true},
     {"T37", "WRITE: the system's screen that sets the PIN",           ACTS_W_PIN,    60, false, false, true,  false, true},
+    {"T40", "WRITE: set PIN 0000 without the system screen",          ACTS_W_PIN_DIRECT, 4, false, false, false, false, true},
     {"T38", "WRITE, FINAL: unlink the phone app",                     ACTS_W_UNPAIR,  4, false, false, false, false, true},
     {"T39", "WRITE, FINAL: delete the parental controls",             ACTS_W_DELETE,  4, false, false, false, false, true},
     {"T22", "Direct link, this console OPENS it (T23 on the other one)",      ACTS_LINK, 240, false, false, true, true, false},

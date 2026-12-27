@@ -24,7 +24,7 @@ It is a tool for testers and developers. No app installs it on its own, and none
 A Switch or a Switch 2 that already starts homebrew.
 
 > [!WARNING]
-> Some trials act on the console, and nine **write** (parental controls, play timer, clock, PIN, and, last, unlinking the phone app and deleting the parental controls, which cannot be undone). None is ticked by default, and the screen asks before it ticks one. A write trial saves the value on the SD card, changes it and puts it back; the PIN screen and the last two are the exceptions: nothing puts them back. None was run on a Switch 2 yet. Every other trial only reads.
+> Some trials act on the console, and ten **write** (parental controls, play timer, clock, PIN, and, last, unlinking the phone app and deleting the parental controls, which cannot be undone). None is ticked by default, and the screen asks before it ticks one. A write trial saves the value on the SD card, changes it and puts it back; the PIN screen and the last two are the exceptions: nothing puts them back. None was run on a Switch 2 yet. Every other trial only reads.
 
 ## Install
 
@@ -52,7 +52,7 @@ The log and the report hold no serial number, account name or PIN. [`docs/guide.
 
 ## Known limits
 
-- The screen, the trials T17 to T39 and the update have not been run on a console yet.
+- The screen, the trials T17 to T40 and the update have not been run on a console yet.
 - The answers are those of an NRO, not of a sysmodule or a kaiHEN plugin.
 
 ## Build

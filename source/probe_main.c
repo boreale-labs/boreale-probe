@@ -1146,6 +1146,20 @@ static void t37_write_pin(void)
     t_end("T37");
 }
 
+// T40: the PIN set without the system's screen, then yours put back.
+static void t40_write_pin_direct(void)
+{
+    t_begin("T40", "write: the test PIN, without the system's screen");
+    s_write_trial = "T40";
+    ProbePinOps ops = {.may_run = w_may_run, .step = w_step, .log = w_log};
+    probe_pin_console(&ops);
+    const ProbeWriteResult r = probe_pin_run(&ops);
+    probe_facts_pin(&s_facts, &r);
+    result(r.outcome == ProbeWritten_NotBack || r.outcome == ProbeWritten_Fell ? "pin %s: try " PROBE_TEST_PIN ", else T39" : "pin %s",
+           probe_written_name(r.outcome));
+    t_end("T40");
+}
+
 // T38 and T39: what nothing can put back. The values that can be read are saved
 // first, as a record.
 static void final_trial(ProbeFinal which, const char *what)
@@ -2108,7 +2122,7 @@ static const TestFn TEST_FNS[] = {
     t0_context, t1_services, t2_pctl_reads, t4_play_timer, t3_play_log, t14_applications, t25_reads, t30_reads, t12_resources,
     t17_running_application, t18_syscalls, t19_plugin_status, t24_plugin, t27_pctl_forced, t20_led, t21_home_block, t26_display,
     t28_network, t29_sd, t31_write_rating, t32_write_level, t33_write_alarm, t34_write_timer, t35_write_clock, t36_write_unlock,
-    t37_write_pin, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
+    t37_write_pin, t40_write_pin_direct, t38_final_unpair, t39_final_delete, t22_link_open, t23_link_join,
     t13_applet,
 };
 
@@ -2844,6 +2858,9 @@ int main(int argc, char **argv)
             break;
         }
     }
+    // Said over everything else: whoever does not know it is locked out.
+    if (fell == probe_test_index("T40"))
+        notice = "The last run stopped while setting the PIN. Try PIN " PROBE_TEST_PIN "; if refused, T39 removes parental controls.";
     char state[16];
     sd_read_text(STATE_PATH, state, sizeof(state));
     const bool want_screen = probe_ui_wanted(s_conf.ui, state[0] ? state : NULL, PROBE_SCREEN_PROVEN);

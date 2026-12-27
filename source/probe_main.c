@@ -1679,7 +1679,7 @@ static void t18_syscalls(void)
 // T19: /kaihen/plugin-status.txt, the file HEN writes once every plugin has
 // been tried: one line per plugin (running, not listed, not started, with the
 // stage and result of a failure). To see a failure, put a truncated .nso in
-// /kaihen/plugins/<name>/<name>.nso (an empty file renamed) before a restart,
+// /kaihen/plugins/ (an empty file renamed) before a restart,
 // then run this. The plugins HEN publishes and the folders on the SD are listed
 // beside it, to see what the file leaves out.
 static char s_status[STATUS_MAX + 1];
@@ -1786,13 +1786,15 @@ static void t19_plugin_status(void)
 // ---- T24: the probe's own kaiHEN plugin (plugin/main.c) ----
 //
 // The same services and reads from a program of its own. The plugin is copied to
-// the card by hand and never at boot: this trial arms it (one run), asks HEN to
-// start it and reads its file. HEN's plugin commands (libkaihen/protocol.h,
+// the card by hand and does nothing unless armed: this trial arms it (one run),
+// asks HEN to start it and reads its file. HEN's plugin commands (libkaihen/protocol.h,
 // 100 and 101) are not in the released devkit's headers, so they are sent here.
 
 #ifdef __SWITCH2__
 #define PLUGIN_NAME       "boreale-probe"
-#define PLUGIN_NSO        PLUGINS_DIR "/" PLUGIN_NAME "/" PLUGIN_NAME ".nso"
+// At the top of the folder, or in its own once a newer kaiHEN moved it there.
+#define PLUGIN_NSO        PLUGINS_DIR "/" PLUGIN_NAME ".nso"
+#define PLUGIN_NSO_MOVED  PLUGINS_DIR "/" PLUGIN_NAME "/" PLUGIN_NAME ".nso"
 #define PLUGIN_WAIT_S     40
 #define HEN_RUN_ACTION    100
 #define HEN_ACTION_STATUS 101
@@ -1851,7 +1853,7 @@ static void t24_plugin(void)
 {
     t_begin("T24", "the boreale-probe plugin: services and reads from a program of its own");
 #ifdef __SWITCH2__
-    if (!sd_exists(PLUGIN_NSO)) {
+    if (!sd_exists(PLUGIN_NSO) && !sd_exists(PLUGIN_NSO_MOVED)) {
         probe_logl(&s_log, ProbeLevel_Warning, "T24 no %s: copy the plugin to the card first", PLUGIN_NSO);
         result("plugin not on the card");
         t_end("T24");
@@ -1875,7 +1877,7 @@ static void t24_plugin(void)
     if (rc == HEN_UNKNOWN) {
         // An older HEN: the request stays on the card, for its next start.
         probe_logl(&s_log, ProbeLevel_Warning, "T24 this kaiHEN cannot start a plugin from a homebrew. The request stays: "
-                   "remove flags/manual.flag and restart kaiHEN, then run T24 again");
+                   "restart kaiHEN, which runs it, then run T24 again");
     }
     // The plugin removes the request as it starts, then writes as it goes.
     bool started = !sd_exists(PROBE_PLUGIN_ARM);

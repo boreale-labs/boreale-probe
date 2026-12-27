@@ -3,11 +3,13 @@
 #   make plugin PLATFORM=switch2
 #
 # out/plugin/ is what to copy to the root of the SD card:
-# kaihen/plugins/boreale-probe/{boreale-probe.nso, toolbox.json,
-# flags/manual.flag}. manual.flag keeps kaiHEN from starting it at boot.
-# kaihen/plugins/boreale-rescue/{boreale-rescue.nso, toolbox.json} has no flag:
-# it starts at boot, stays, and does nothing without the RESCUE file
-# (rescue/main.c).
+# kaihen/plugins/{boreale-probe.nso, boreale-rescue.nso} and
+# kaihen/plugins/boreale-probe/{toolbox.json, flags/manual.flag}.
+# The .nso sit at the top of kaihen/plugins/: kaiHEN up to 20261201.1 (and the
+# SeanHeuc fork up to 20261208.1) loads nothing else. A newer one moves each into
+# the folder of its name, where the probe's is kept from starting at boot by
+# "auto_start": false (SeanHeuc 20261219.1) or by manual.flag (upstream's main).
+# An older one starts it too, and it leaves alone a card without its request.
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
 endif
@@ -22,11 +24,11 @@ KIT   ?= $(ROOT)/library/boreale-kit/source
 LINK  ?= $(ROOT)/library/boreale-link
 PG    := $(LINK)/modules/playguard
 BUILD := $(ROOT)/build/plugin
-DIR   := $(ROOT)/out/plugin/kaihen/plugins/boreale-probe
-NSO   := $(DIR)/boreale-probe.nso
+PLUGS := $(ROOT)/out/plugin/kaihen/plugins
+NSO   := $(PLUGS)/boreale-probe.nso
+FLAG  := $(PLUGS)/boreale-probe/flags/manual.flag
+RNSO  := $(PLUGS)/boreale-rescue.nso
 PROBE_BUILD ?= 0.0.0
-RDIR  := $(ROOT)/out/plugin/kaihen/plugins/boreale-rescue
-RNSO  := $(RDIR)/boreale-rescue.nso
 
 CFILES := main.c probe_plugin.c probe_apps.c probe_display.c probe_text.c probe_pctl.c probe_pctl_nx.c probe_write.c probe_write_nx.c probe_reads_nx.c \
           pctl_ops.c pure.c fw_compat.c rescue.c time_ops.c write_guard.c sysinfo.c sys_platform.c \
@@ -44,7 +46,7 @@ LIBS    := -lkaihen_plugin -lounce_core -lm
 ROFILES := $(filter-out $(BUILD)/main.o,$(OFILES)) $(BUILD)/rescue_main.o $(BUILD)/probe_rescue.o
 
 .PHONY: all
-all: $(NSO) $(DIR)/toolbox.json $(DIR)/flags/manual.flag $(RNSO) $(RDIR)/toolbox.json
+all: $(NSO) $(FLAG) $(PLUGS)/boreale-probe/toolbox.json $(RNSO)
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
@@ -52,14 +54,14 @@ $(BUILD)/%.o: %.c | $(BUILD)
 $(BUILD)/boreale-probe.elf: $(OFILES)
 	$(PREFIX)gcc $(LDFLAGS) $(OFILES) $(LIBS) -o $@
 
-$(NSO): $(BUILD)/boreale-probe.elf | $(DIR)
+$(NSO): $(BUILD)/boreale-probe.elf | $(PLUGS)
 	$(DEVKITPRO)/tools/bin/elf2nso $< $@
 
-$(DIR)/toolbox.json: toolbox.json | $(DIR)
-	cp $< $@
+$(FLAG): | $(PLUGS)
+	mkdir -p $(dir $@) && : > $@
 
-$(DIR)/flags/manual.flag: | $(DIR)
-	mkdir -p $(DIR)/flags && : > $@
+$(PLUGS)/boreale-probe/toolbox.json: toolbox.json | $(FLAG)
+	cp $< $@
 
 $(BUILD)/rescue_main.o: rescue/main.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
@@ -67,13 +69,10 @@ $(BUILD)/rescue_main.o: rescue/main.c | $(BUILD)
 $(BUILD)/boreale-rescue.elf: $(ROFILES)
 	$(PREFIX)gcc $(LDFLAGS) $(ROFILES) $(LIBS) -o $@
 
-$(RNSO): $(BUILD)/boreale-rescue.elf | $(RDIR)
+$(RNSO): $(BUILD)/boreale-rescue.elf | $(PLUGS)
 	$(DEVKITPRO)/tools/bin/elf2nso $< $@
 
-$(RDIR)/toolbox.json: rescue/toolbox.json | $(RDIR)
-	cp $< $@
-
-$(BUILD) $(DIR) $(RDIR):
+$(BUILD) $(PLUGS):
 	mkdir -p $@
 
 -include $(OFILES:.o=.d) $(ROFILES:.o=.d)

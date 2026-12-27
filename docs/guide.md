@@ -133,9 +133,13 @@ T38 and T39 are never asked of the plugin.
 
 **Try the probe alone first.** Then:
 
-1. Unzip onto the root of the SD card. You get
-   `kaihen/plugins/boreale-probe/` with `boreale-probe.nso`, `toolbox.json` and
-   `flags/manual.flag` (kaiHEN does not start a plugin with that flag at boot).
+1. Unzip onto the root of the SD card. You get `kaihen/plugins/boreale-probe.nso`
+   and `boreale-rescue.nso` ([below](#the-rescue-plugin-switch-2)), and the folder
+   `kaihen/plugins/boreale-probe/` (`toolbox.json`, `flags/manual.flag`). The
+   `.nso` go at the top of `kaihen/plugins/`, which every kaiHEN loads; a recent
+   one (SeanHeuc 20261219.1) then moves each into the folder of its name. The
+   probe's plugin does not start at boot there; on an older kaiHEN it does, and
+   leaves at once. `kaihen/plugin-status.txt` says what was started.
 2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
 3. The **Apps** tab shows each function from the app and, on a chip, from the
    plugin. The report ends with the same, side by side.
@@ -145,22 +149,23 @@ removes that file before anything else, so one request is one run. A step that
 once did not come back is written down and never tried again; delete
 `plugin-switch2.txt` to try it again.
 
-An older kaiHEN cannot start a plugin from a homebrew, and T24 says so. The
-request then stays on the card: remove `flags/manual.flag`, restart kaiHEN, run
-T24 again, then put the flag back.
+An older kaiHEN (20261201.1) cannot start a plugin from a homebrew, and T24 says so. The
+request then stays on the card: restart kaiHEN, which runs the plugin, then run
+T24 again to read the result.
 
 **Risk.** Untried on a console. A plugin that faults can freeze the console or
 raise an error screen: hold the power button to restart it. kaiHEN does not
 come back by itself after a restart.
 
-**To remove it**, delete `kaihen/plugins/boreale-probe/` and
-`config/boreale/probe/plugin-switch2.go`, if there, then restart the console.
+**To remove it**, delete `kaihen/plugins/boreale-probe.nso`, the folder
+`kaihen/plugins/boreale-probe/` and `config/boreale/probe/plugin-switch2.go`, if
+there, then restart the console.
 
 ### The rescue plugin (Switch 2)
 
-The same download also holds `kaihen/plugins/boreale-rescue/`. kaiHEN starts it
-at boot and it stays; every two seconds it looks for one file, and until that
-file is there it opens no service and touches nothing.
+The same download also holds `kaihen/plugins/boreale-rescue.nso`. kaiHEN starts
+it at boot and it stays; after 15 seconds it looks for one file every two
+seconds, and until that file is there it opens no service and touches nothing.
 
 | `config/boreale/probe/RESCUE` (or `RESCUE.txt`) | What the plugin does |
 |---|---|
@@ -183,7 +188,8 @@ T41 writes the file, waits for the console to unlock (`proven`), and locks it
 again. `no answer` means the plugin is not running. T41 does not try `delete`:
 T39 is the trial of that command. Nothing was run on a console yet.
 
-**To remove it**, delete `kaihen/plugins/boreale-rescue/` and restart the console.
+**To remove it**, delete `kaihen/plugins/boreale-rescue.nso` (or the folder
+`boreale-rescue/`, on a newer kaiHEN) and restart the console.
 
 ### The journal
 
@@ -260,7 +266,7 @@ the trial ends and the next one starts.
 | T13 | The applet type; focus and operation mode while it is open, for 45 s (press HOME, sleep and wake, dock or undock) | `applet*` |
 | T17 | Which game is running, by every source an NRO can ask: `pm:dmnt`, `pm:info`, `ro:dmnt` (the plugin route to the game, Switch 2), the play log; verdict `AGREE`, `DIFFER`, `ONLY-ONE` or `NONE`. kaiHEN's `pluginRunningApplication()` is a plugin-runtime call and is not linked here: the plugin lot measures it | `pmdmnt`, `pminfo`, `kaihenGetApplicationProcess`, `pdm:qry` |
 | T18 | Eight harmless read-only supervisor calls, each tried once (`GetProcessList` is named but not called: the kernel ends the process that makes a call outside its list, seen on the Switch 2), beside the list kaiHEN gives `nx-ovlloader`'s process (an NRO's view, not a plugin's) | `svc*` |
-| T19 | `/kaihen/plugin-status.txt` line by line (running, not listed, not started), the plugins HEN publishes, the folders in `/kaihen/plugins` | the SD, `henGetPlugin*` |
+| T19 | `/kaihen/plugin-status.txt` line by line (running, not listed, not started), the plugins HEN publishes, what `/kaihen/plugins` holds | the SD, `henGetPlugin*` |
 | T20 | The HOME-button LED of each paired controller: a finite pulse (must stop alone), an endless pulse with a 4 s timeout (the timeout must stop it), then an "off" pattern whatever happened | `hidsysSetNotificationLedPattern`, `…WithTimeout` |
 | T21 | Does `appletBeginBlockingHomeButton` make HOME ignored? Three 10 s windows: the block, the short-and-long form, and a control without a block; verdict `BLOCKED`, `NOT-BLOCKED`, `UNKNOWN` or `REFUSED` | `appletBeginBlockingHomeButton*`, focus changes |
 | T22, T23 | Can two consoles link directly, and how fast: open or join a local wireless network, 256 MiB each way over TCP, on the default channel then on 5 GHz; the return of the Wi-Fi | `ldn*`, `nifmGetInternetConnectionStatus`, `pctl` 1035 and 1018 |
@@ -373,7 +379,7 @@ Neither trial has been run on a console yet.
 None of these trials has been run on a Switch 2 yet. For **T17**, start the probe
 from the album (or from a game that loads NROs) with a game suspended behind it,
 then again from the Home menu: the two runs say whether the sources agree and
-what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/probe-bad/`, restart the console, start kaiHEN again, run the probe, then delete the folder.
+what each says when no game is open. For **T19**, to see a failure line, put an empty (so truncated) `probe-bad.nso` in `/kaihen/plugins/`, restart the console, start kaiHEN again, run the probe, then delete it (and the folder `probe-bad/`, if one was made).
 
 ### Running T26 (display)
 

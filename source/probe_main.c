@@ -1193,7 +1193,7 @@ static void t40_write_pin_direct(void)
         else {
             r = probe_pin_run(&ops);
             s_pin_ours = r.outcome == ProbeWritten_Proven;
-            if (s_pin_ours && !rescue_ready("T40")) r.outcome = ProbeWritten_Ignored;
+            if (s_pin_ours) rescue_ready("T40");   // the unlock, now that there is a PIN
         }
     }
     probe_facts_pin(&s_facts, &r);

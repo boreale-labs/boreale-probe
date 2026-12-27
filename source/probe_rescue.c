@@ -8,14 +8,19 @@
 
 static bool blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
+static bool is(const char *text, size_t len, const char *word)
+{
+    return len == strlen(word) && !memcmp(text, word, len);
+}
+
 ProbeRescueAsk probe_rescue_ask(const char *text, size_t len)
 {
-    static const char WORD[] = "delete";
     // A byte order mark, as some editors write one.
     if (len >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) { text += 3; len -= 3; }
     while (len && blank(*text)) { text++; len--; }
     while (len && blank(text[len - 1])) len--;
-    return len == sizeof(WORD) - 1 && !memcmp(text, WORD, len) ? ProbeRescue_Delete : ProbeRescue_Unlock;
+    if (is(text, len, "delete")) return ProbeRescue_Delete;
+    return is(text, len, "check") ? ProbeRescue_Check : ProbeRescue_Unlock;
 }
 
 static void say(const ProbeRescueOps *ops, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -67,8 +72,19 @@ static bool unlock(const ProbeRescueOps *ops)
     return !rc && !read && unlocked;
 }
 
+static bool check(const ProbeRescueOps *ops)
+{
+    bool set = false, unlocked = false;
+    const uint32_t pin = ops->pin_set(ops->ctx, &set);
+    const uint32_t lock = ops->unlocked(ops->ctx, &unlocked);
+    if (pin || lock) say(ops, "check: cannot read the parental controls (0x%08X, 0x%08X)", (unsigned)pin, (unsigned)lock);
+    else say(ops, PROBE_RESCUE_READY);
+    return !pin && !lock;
+}
+
 bool probe_rescue_run(const ProbeRescueOps *ops, ProbeRescueAsk ask)
 {
+    if (ask == ProbeRescue_Check) return check(ops);
     return ask == ProbeRescue_Delete ? erase(ops) : unlock(ops);
 }
 
@@ -90,6 +106,41 @@ static bool is_unlocked(const ProbeRescueTrialOps *ops)
     return !ops->unlocked(ops->ctx, &unlocked) && unlocked;
 }
 
+// A request nobody takes is withdrawn: it must not be run later.
+static bool taken(const ProbeRescueTrialOps *ops)
+{
+    if (until(ops, was_taken)) return true;
+    ops->line(ops->ctx, "nobody took it: the rescue plugin is not running");
+    if (!ops->withdraw(ops->ctx)) ops->line(ops->ctx, "the RESCUE file stays on the card: remove it");
+    return false;
+}
+
+static bool is_ready(const ProbeRescueTrialOps *ops) { return ops->answered(ops->ctx, PROBE_RESCUE_READY); }
+
+static bool is_gone(const ProbeRescueTrialOps *ops)
+{
+    bool set = true;
+    return !ops->pin_set(ops->ctx, &set) && !set;
+}
+
+bool probe_rescue_ping(const ProbeRescueTrialOps *ops)
+{
+    const bool ready = ops->ask(ops->ctx, "check") && taken(ops) && until(ops, is_ready);
+    ops->line(ops->ctx, ready ? "the rescue plugin answers" : "the rescue plugin does not answer");
+    return ready;
+}
+
+bool probe_rescue_delete_trial(const ProbeRescueTrialOps *ops)
+{
+    bool set = false;
+    if (ops->pin_set(ops->ctx, &set) || !set) return false;
+    ops->line(ops->ctx, "asking the rescue plugin to remove the PIN");
+    if (!ops->ask(ops->ctx, "delete") || !taken(ops)) return false;
+    const bool gone = until(ops, is_gone);
+    ops->line(ops->ctx, gone ? "read back: no PIN, removed by the plugin" : "read back: the PIN is still there");
+    return gone;
+}
+
 ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops)
 {
     bool set = false, unlocked = false;
@@ -102,12 +153,8 @@ ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops)
         return ProbeRescued_Blocked;
     }
     ops->line(ops->ctx, "writing the RESCUE file");
-    if (!ops->ask(ops->ctx)) return ProbeRescued_Unwritten;
-    if (!until(ops, was_taken)) {
-        ops->line(ops->ctx, "nobody took it: the rescue plugin is not running");
-        if (!ops->withdraw(ops->ctx)) ops->line(ops->ctx, "the RESCUE file stays on the card: remove it");
-        return ProbeRescued_NoAnswer;
-    }
+    if (!ops->ask(ops->ctx, "")) return ProbeRescued_Unwritten;
+    if (!taken(ops)) return ProbeRescued_NoAnswer;
     ops->line(ops->ctx, "taken by the plugin");
     const bool opened = until(ops, is_unlocked);
     ops->line(ops->ctx, opened ? "read back: unlocked" : "read back: still locked");

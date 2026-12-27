@@ -1073,15 +1073,20 @@ static ProbeWriteOps write_ops(void)
     return ops;
 }
 
-// Set when this run's T41 did not prove the rescue: no write follows it.
-static bool s_rescue_failed;
+// The rescue comes first: before each write the plugin answers, and with a PIN
+// it has unlocked once in this run. Set when it did not: no write follows.
+static bool s_rescue_failed, s_rescue_proven, s_rescue_started;
+// This run set 0000 on a console that had no PIN.
+static bool s_pin_ours;
 
-#define HELD "held: T41 did not prove the rescue"
+#define HELD "held: the rescue is not proven"
 
+static bool rescue_ready(const char *trial);
+
+// Whether nothing may be written; the trial is then ended.
 static bool write_held(const char *trial)
 {
-    if (!s_rescue_failed) return false;
-    probe_logl(&s_log, ProbeLevel_Warning, "%s nothing written: T41 did not prove the rescue in this run", trial);
+    if (rescue_ready(trial)) return false;
     result(HELD);
     t_end(trial);
     return true;
@@ -1109,6 +1114,8 @@ static void write_trial(const char *trial, const char *what, ProbeWriteId first,
     }
     size_t len = 0;
     for (int id = first; id <= (int)last && !s_closing; id++) {
+        // Asked again before each write after the first.
+        if (id != (int)first && !rescue_ready(trial)) break;
         const ProbeWriteResult r = probe_write_run(&ops, &s_backup, (ProbeWriteId)id, probe_write_weekday());
         probe_facts_write(&s_facts, (ProbeWriteId)id, &r);
         if (r.outcome == ProbeWritten_NotBack)
@@ -1165,13 +1172,30 @@ static void t37_write_pin(void)
 }
 
 // T40: the PIN set without the system's screen, then yours put back.
+static bool rescue_removes(void);
+static void rescue_lost(const char *trial);
+
 static void t40_write_pin_direct(void)
 {
     t_begin("T40", "write: the test PIN, without the system's screen");
     s_write_trial = "T40";
+    if (write_held("T40")) return;
+    s_write_trial = "T40";
     ProbePinOps ops = {.may_run = w_may_run, .step = w_step, .log = w_log};
     probe_pin_console(&ops);
-    const ProbeWriteResult r = probe_pin_run(&ops);
+    bool had = true;
+    if (probe_write_pin_set(&had)) had = true;
+    ProbeWriteResult r = probe_pin_run(&ops);
+    if (!had && r.outcome == ProbeWritten_Proven) {
+        // Removing it is tried at once, before anything restricts; then it is set again.
+        s_pin_ours = true;
+        if (!rescue_removes()) rescue_lost("T40");
+        else {
+            r = probe_pin_run(&ops);
+            s_pin_ours = r.outcome == ProbeWritten_Proven;
+            if (s_pin_ours && !rescue_ready("T40")) r.outcome = ProbeWritten_Ignored;
+        }
+    }
     probe_facts_pin(&s_facts, &r);
     result(r.outcome == ProbeWritten_NotBack || r.outcome == ProbeWritten_Fell ? "pin %s: try " PROBE_TEST_PIN ", else T39" : "pin %s",
            probe_written_name(r.outcome));
@@ -1296,45 +1320,141 @@ static bool sd_exists(const char *path)
     return s_sd.fs_open && R_SUCCEEDED(fsFsGetEntryType(&s_sd.fs, path, &type));
 }
 
-static bool r_ask(void *ctx) { (void)ctx; return sd_write_text(PROBE_RESCUE_FLAG, "\n", 1); }
+static bool r_ask(void *ctx, const char *word)
+{
+    (void)ctx;
+    char text[16];
+    const int n = snprintf(text, sizeof(text), "%s\n", word);
+    if (s_sd.fs_open) fsFsDeleteFile(&s_sd.fs, PROBE_RESCUE_REPORT);
+    return n > 0 && sd_write_text(PROBE_RESCUE_FLAG, text, (size_t)n);
+}
+static bool r_answered(void *ctx, const char *line)
+{
+    (void)ctx;
+    char text[512];
+    const size_t n = sd_read_text(PROBE_RESCUE_REPORT, text, sizeof(text) - 1);
+    text[n < sizeof(text) ? n : sizeof(text) - 1] = '\0';
+    return n && strstr(text, line);
+}
 static bool r_pending(void *ctx) { (void)ctx; return sd_exists(PROBE_RESCUE_FLAG); }
 static bool r_withdraw(void *ctx) { (void)ctx; return R_SUCCEEDED(fsFsDeleteFile(&s_sd.fs, PROBE_RESCUE_FLAG)); }
 static void r_wait(void *ctx, unsigned ms) { (void)ctx; svcSleepThread((s64)ms * 1000000); }
 
 static void r_line(void *ctx, const char *text) { (void)ctx; w_log(NULL, false, text); }
 
-static void t41_rescue(void)
+static ProbeWriteOps s_rescue_writes;
+
+static ProbeRescueTrialOps rescue_ops(void)
 {
-    t_begin("T41", "write: unlock through the rescue plugin");
-    s_write_trial = "T41";
-    if (!step_may_run("T41", "rescue")) {
-        s_rescue_failed = true;
-        result("skipped: it stopped here once");
-        t_end("T41");
-        return;
-    }
-    ProbeWriteOps writes = write_ops();
-#ifdef __SWITCH2__
-    // Started now: it stays until the console restarts. A start of one that
-    // already runs is refused, and the trial below says whether it answers.
-    if (!sd_exists(RESCUE_NSO)) {
-        probe_logl(&s_log, ProbeLevel_Warning, "T41 no %s: copy the plugin to the card first", RESCUE_NSO);
-    } else {
-        const Result started = plugin_start("T41", RESCUE_NAME);
-        if (R_FAILED(started)) probe_logl(&s_log, ProbeLevel_Warning, "T41 the rescue plugin was not started rc=%s", RC(started));
-    }
-#endif
-    const ProbeRescueTrialOps ops = {
-        .pin_set = r_pin_set, .unlocked = r_unlocked, .relock = r_relock, .ask = r_ask,
-        .pending = r_pending, .withdraw = r_withdraw, .wait = r_wait, .line = r_line, .ctx = &writes,
+    s_rescue_writes = write_ops();
+    return (ProbeRescueTrialOps){
+        .pin_set = r_pin_set, .unlocked = r_unlocked, .relock = r_relock, .ask = r_ask, .answered = r_answered,
+        .pending = r_pending, .withdraw = r_withdraw, .wait = r_wait, .line = r_line, .ctx = &s_rescue_writes,
     };
+}
+
+// Whether the plugin answers now. A Switch 1 has no plugin to ask.
+static bool rescue_answers(void)
+{
+#ifdef __SWITCH2__
+    // Started once: it stays until the console restarts. A start of one that
+    // already runs is refused, and the check says whether it answers.
+    if (!s_rescue_started) {
+        if (!sd_exists(RESCUE_NSO)) {
+            probe_logl(&s_log, ProbeLevel_Warning, "%s no %s: copy the plugin to the card first", s_write_trial, RESCUE_NSO);
+            return false;
+        }
+        const Result started = plugin_start(s_write_trial, RESCUE_NAME);
+        if (R_FAILED(started))
+            probe_logl(&s_log, ProbeLevel_Warning, "%s the rescue plugin was not started rc=%s", s_write_trial, RC(started));
+        s_rescue_started = true;
+    }
+    const ProbeRescueTrialOps ops = rescue_ops();
+    return probe_rescue_ping(&ops);
+#else
+    return true;
+#endif
+}
+
+// With a PIN: the plugin unlocks, and the app locks again.
+static ProbeRescued rescue_unlocks(void)
+{
+    if (!step_may_run(s_write_trial, "rescue")) return ProbeRescued_NoAnswer;
+    const ProbeRescueTrialOps ops = rescue_ops();
     state_step("rescue");
     const ProbeRescued r = probe_rescue_trial(&ops);
     state_step(NULL);
     probe_facts_rescue(&s_facts, r);
-    // Blocked: no PIN or already unlocked, so no one to lock out.
-    s_rescue_failed = r != ProbeRescued_Proven && r != ProbeRescued_Blocked;
-    result("rescue %s", probe_rescued_name(r));
+    s_rescue_proven = r == ProbeRescued_Proven;
+    return r;
+}
+
+// The plugin removes the 0000 this run set.
+static bool rescue_removes(void)
+{
+#ifdef __SWITCH2__
+    if (!step_may_run(s_write_trial, "rescue.delete")) return false;
+    const ProbeRescueTrialOps ops = rescue_ops();
+    state_step("rescue.delete");
+    const bool gone = probe_rescue_delete_trial(&ops);
+    state_step(NULL);
+    if (gone) s_pin_ours = s_rescue_proven = false;
+    return gone;
+#else
+    return true;
+#endif
+}
+
+// No write follows, and a PIN this run added is taken away again.
+static void rescue_lost(const char *trial)
+{
+    s_rescue_failed = true;
+    probe_logl(&s_log, ProbeLevel_Error, "%s the rescue is not proven: nothing more is written in this run", trial);
+    if (!s_pin_ours) return;
+    ProbeFinalOps ops = {.may_run = w_may_run, .step = w_step, .log = w_log};
+    probe_final_console(&ops);
+    const uint32_t rc = ops.act(ops.ctx, ProbeFinal_Delete);
+    bool set = true;
+    const uint32_t read = probe_write_pin_set(&set);
+    s_pin_ours = read || set;
+    probe_logl(&s_log, s_pin_ours ? ProbeLevel_Error : ProbeLevel_Info, "%s removing the 0000 set in this run rc=0x%08X: %s",
+               trial, (unsigned)rc, s_pin_ours ? "still there, it is " PROBE_TEST_PIN : "removed");
+}
+
+static bool rescue_ready(const char *trial)
+{
+    if (s_rescue_failed) {
+        probe_logl(&s_log, ProbeLevel_Warning, "%s nothing written: the rescue is not proven", trial);
+        return false;
+    }
+    s_write_trial = trial;
+    bool ready = rescue_answers();
+#ifdef __SWITCH2__
+    bool set = false;
+    if (ready && !s_rescue_proven) {
+        if (probe_write_pin_set(&set)) ready = false;
+        else if (set) ready = rescue_unlocks() == ProbeRescued_Proven;
+    }
+#endif
+    if (!ready) rescue_lost(trial);
+    return ready;
+}
+
+static void t41_rescue(void)
+{
+    t_begin("T41", "write: unlock through the rescue plugin");
+    s_write_trial = "T41";
+    if (s_rescue_failed || !rescue_answers()) {
+        rescue_lost("T41");
+        probe_facts_rescue(&s_facts, ProbeRescued_NoAnswer);
+        result("rescue %s", probe_rescued_name(ProbeRescued_NoAnswer));
+    } else {
+        const ProbeRescued r = rescue_unlocks();
+        // Blocked with no PIN: the plugin answers, and there is no one to lock out.
+        bool set = true;
+        if (r != ProbeRescued_Proven && (probe_write_pin_set(&set) || set)) rescue_lost("T41");
+        result("rescue %s", probe_rescued_name(r));
+    }
     t_end("T41");
 }
 
@@ -1344,6 +1464,8 @@ static void final_trial(ProbeFinal which, const char *what)
 {
     const char *trial = PROBE_FINALS[which].trial;
     t_begin(trial, what);
+    // T39 is the way out: it never waits for the rescue.
+    if (which != ProbeFinal_Delete && write_held(trial)) return;
     s_write_trial = trial;
     const ProbeWriteOps writes = write_ops();
     if (!s_backup_taken) {
@@ -1938,7 +2060,9 @@ static void t24_plugin(void)
     static const char *const WRITE_TRIALS[] = {"T31", "T31", "T32", "T32", "T33", "T33", "T34", "T35", "T36"};
     unsigned writes = 0;
     for (int i = 0; i < ProbeWrite_Count; i++)
-        if (!s_rescue_failed && probe_mask_has(s_run.mask, probe_test_index(WRITE_TRIALS[i]))) writes |= 1u << i;
+        if (probe_mask_has(s_run.mask, probe_test_index(WRITE_TRIALS[i]))) writes |= 1u << i;
+    // The plugin's writes wait for the rescue as the app's do.
+    if (writes && !rescue_ready("T24")) writes = 0;
     char arm[128];
     const size_t arm_len = probe_plugin_arm_text(arm, sizeof(arm), writes);
     if (writes) probe_log(&s_log, "T24 the plugin is asked for the ticked writes too (0x%03X)", writes);
@@ -2261,7 +2385,8 @@ static void run_selected(ProbeMask mask)
     s_have_run = false;
     s_have_plugin = false;
     s_backup_taken = false;
-    s_rescue_failed = false;
+    s_rescue_failed = s_rescue_proven = s_pin_ours = false;
+    s_rescue_started = false;
     build_context();
     s_facts.host = s_host;
     s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());

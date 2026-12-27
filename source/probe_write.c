@@ -382,3 +382,54 @@ ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, con
     ops->log(ops->ctx, r.outcome != ProbeWritten_Proven, line);
     return r;
 }
+
+// ---- the PIN, directly ----
+
+// One write of the PIN, read back. `what`: for the log, never the PIN read.
+static uint32_t pin_set(const ProbePinOps *ops, const char *pin, const char *what, bool *kept)
+{
+    char now[PROBE_PIN_MAX] = {0}, line[128];
+    ops->step(ops->ctx, "pin.direct");
+    const uint32_t rc = ops->set(ops->ctx, pin);
+    ops->step(ops->ctx, NULL);
+    const uint32_t read = ops->get(ops->ctx, now);
+    *kept = !read && !strcmp(now, pin);
+    if (rc) snprintf(line, sizeof(line), "pin: %s refused rc=0x%08X", what, (unsigned)rc);
+    else if (read) snprintf(line, sizeof(line), "pin: %s, read back failed rc=0x%08X", what, (unsigned)read);
+    else snprintf(line, sizeof(line), "pin: %s, read back: %s", what, *kept ? "as written" : "not what was written");
+    ops->log(ops->ctx, rc || !*kept, line);
+    volatile char *wipe = now;
+    for (size_t i = 0; i < sizeof(now); i++) wipe[i] = 0;
+    return rc;
+}
+
+ProbeWriteResult probe_pin_run(const ProbePinOps *ops)
+{
+    ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};
+    char old[PROBE_PIN_MAX] = {0};
+    bool kept = false;
+    if (!ops->may_run(ops->ctx, "pin.direct")) r.outcome = ProbeWritten_Fell;
+    else if ((r.rc = ops->get(ops->ctx, old)) != 0) r.outcome = ProbeWritten_Unread;
+    else if (old[0] && ((r.rc = pin_set(ops, old, "yours written back", &kept)) != 0 || !kept))
+        // The value in place first: a console that refuses it is not changed.
+        r.outcome = r.rc ? ProbeWritten_Refused : ProbeWritten_Ignored;
+    else {
+        // Said before it is done: the log is what is left if the console stops here.
+        ops->log(ops->ctx, true, "pin: setting " PROBE_TEST_PIN " now. If the run stops here, your PIN is " PROBE_TEST_PIN);
+        r.rc = pin_set(ops, PROBE_TEST_PIN, "the test PIN " PROBE_TEST_PIN, &kept);
+        r.outcome = r.rc ? ProbeWritten_Refused : kept ? ProbeWritten_Proven : ProbeWritten_Ignored;
+        if (!old[0]) {
+            if (kept) ops->log(ops->ctx, true, "pin: none was set before: " PROBE_TEST_PIN " stays");
+        } else {
+            bool back = false;
+            for (int tries = 0; tries < 2 && !back; tries++) pin_set(ops, old, "yours put back", &back);
+            if (!back) {
+                r.outcome = ProbeWritten_NotBack;
+                ops->log(ops->ctx, true, "pin: yours was NOT put back: try " PROBE_TEST_PIN ", then set it again");
+            }
+        }
+    }
+    volatile char *wipe = old;
+    for (size_t i = 0; i < sizeof(old); i++) wipe[i] = 0;
+    return r;
+}

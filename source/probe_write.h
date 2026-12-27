@@ -121,6 +121,25 @@ typedef struct {
 // `backup`: what was saved of the settings before, NULL when it could not be.
 ProbeWriteResult probe_final_run(const ProbeFinalOps *ops, ProbeFinal which, const ProbeBackup *backup);
 
+// ---- T40: the PIN set without the system's screen ----
+// The PIN read before lives in memory only, long enough to be put back: it is
+// never written to the card, logged or shown. The one set is PROBE_TEST_PIN.
+
+#define PROBE_TEST_PIN "0000"
+#define PROBE_PIN_MAX  32
+
+typedef struct {
+    void *ctx;
+    // The PIN now into `pin` (PROBE_PIN_MAX bytes), empty when none is set.
+    uint32_t (*get)(void *ctx, char *pin);
+    uint32_t (*set)(void *ctx, const char *pin);
+    bool (*may_run)(void *ctx, const char *step);
+    void (*step)(void *ctx, const char *step);
+    void (*log)(void *ctx, bool warning, const char *line);
+} ProbePinOps;
+
+ProbeWriteResult probe_pin_run(const ProbePinOps *ops);
+
 // The value to try in place of `before`: always a different one.
 void probe_write_change(ProbeWriteId id, const uint8_t *before, uint8_t *after, unsigned weekday);
 // Whether two values are the same setting (the clock, within a few seconds).

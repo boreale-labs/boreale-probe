@@ -55,6 +55,7 @@ typedef enum {
     // T38 and T39, in ProbeFinal's order.
     ProbeFact_WUnpair,
     ProbeFact_WDelete,
+    ProbeFact_WPinDirect,  // T40
     ProbeFact_Count,
 } ProbeFactId;
 
@@ -95,6 +96,8 @@ void probe_facts_sd(ProbeFacts *facts, const ProbeSdResult *result);
 // What a write trial found. Proven is a success, refused and ignored are not;
 // one that was not tried says why.
 void probe_facts_write(ProbeFacts *facts, ProbeWriteId id, const ProbeWriteResult *result);
+// The same, for T40.
+void probe_facts_pin(ProbeFacts *facts, const ProbeWriteResult *result);
 // The same, for T38 and T39.
 void probe_facts_final(ProbeFacts *facts, ProbeFinal which, const ProbeWriteResult *result);
 // Nothing measured yet.

@@ -14,6 +14,8 @@
 void probe_write_console(ProbeWriteOps *ops);
 // present() and act() of the two that cannot be undone.
 void probe_final_console(ProbeFinalOps *ops);
+// get() and set() of the PIN, without the system's screen.
+void probe_pin_console(ProbePinOps *ops);
 // Whether a PIN is set (1206); its value is never read.
 uint32_t probe_write_pin_set(bool *set);
 // Today, 0 Sunday; 0 when the clock cannot tell.

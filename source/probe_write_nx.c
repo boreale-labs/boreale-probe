@@ -176,6 +176,44 @@ uint32_t probe_write_pin_set(bool *set)
     return rc;
 }
 
+// GetPinCode (1208) and SetPinCode (1203). 1203's input is not documented: it is
+// sent as 1201 takes the PIN, NUL-terminated in a pointer buffer.
+static uint32_t console_pin_get(void *ctx, char *pin)
+{
+    (void)ctx;
+    memset(pin, 0, PROBE_PIN_MAX);
+    bool set = false;
+    Result rc = probe_write_pin_set(&set);
+    if (R_FAILED(rc) || !set) return rc;
+    u32 len = 0;
+    rc = pctl_ops_reinit();
+    if (R_FAILED(rc)) return rc;
+    rc = serviceDispatchOut(pctlGetServiceSession_Service(), 1208, len,
+        .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_Out },
+        .buffers      = { { pin, PROBE_PIN_MAX } });
+    pctl_ops_exit();
+    pin[PROBE_PIN_MAX - 1] = '\0';
+    return rc;
+}
+
+static uint32_t console_pin_set(void *ctx, const char *pin)
+{
+    (void)ctx;
+    Result rc = pctl_ops_reinit();
+    if (R_FAILED(rc)) return rc;
+    rc = serviceDispatch(pctlGetServiceSession_Service(), 1203,
+        .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_In },
+        .buffers      = { { pin, strlen(pin) + 1 } });
+    pctl_ops_exit();
+    return rc;
+}
+
+void probe_pin_console(ProbePinOps *ops)
+{
+    ops->get = console_pin_get;
+    ops->set = console_pin_set;
+}
+
 void probe_write_console(ProbeWriteOps *ops)
 {
     ops->read = console_read;

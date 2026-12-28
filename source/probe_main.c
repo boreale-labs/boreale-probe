@@ -1128,7 +1128,12 @@ static void write_trial(const char *trial, const char *what, ProbeWriteId first,
         // PlayGuard unlocks to change what the counting timer holds: so does this.
         const bool opened = (id == ProbeWrite_Alarm || id == ProbeWrite_Timer) &&
                             probe_write_open(&ops, &s_backup, (ProbeWriteId)id);
+        // The console may only keep the alarm's switch while a limit is set.
+        const bool limited = id == ProbeWrite_Alarm && probe_write_limit(&ops, &s_backup, probe_write_weekday());
         const ProbeWriteResult r = probe_write_run(&ops, &s_backup, (ProbeWriteId)id, probe_write_weekday());
+        if (limited && !probe_write_unlimit(&ops, &s_backup))
+            probe_logl(&s_log, ProbeLevel_Error, "%s the temporary limit was NOT removed: the value before is in %s", trial,
+                       PROBE_BACKUP_PATH);
         if (opened && !probe_write_close(&ops, &s_backup))
             probe_logl(&s_log, ProbeLevel_Error, "%s NOT locked again: it locks when the console sleeps", trial);
         probe_facts_write(&s_facts, (ProbeWriteId)id, &r);

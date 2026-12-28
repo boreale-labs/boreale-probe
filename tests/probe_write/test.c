@@ -130,6 +130,23 @@ static void timer_block(void)
     CHECK(!probe_write_same(ProbeWrite_Timer, a, b));
 }
 
+// The alarm is tried with a limit in place: added when there is none, then
+// taken away; one already set is left as it is.
+static void limited(void)
+{
+    Fake f = {0};
+    ProbeBackup b = {0};
+    const ProbeWriteOps ops = ops_of(&f);
+    uint8_t none[PROBE_WRITE_SIZE_MAX] = {0};
+    CHECK(probe_write_limit(&ops, &b, 0) && !probe_write_same(ProbeWrite_Timer, f.value[ProbeWrite_Timer], none));
+    CHECK(b.pending >> ProbeWrite_Timer & 1u);
+    CHECK(probe_write_limit(&ops, &b, 0));   // left pending: put back first, never saved over
+    CHECK(probe_write_unlimit(&ops, &b) && !b.pending);
+    CHECK(probe_write_same(ProbeWrite_Timer, f.value[ProbeWrite_Timer], none));
+    probe_write_change(ProbeWrite_Timer, none, f.value[ProbeWrite_Timer], 3);
+    CHECK(!probe_write_limit(&ops, &b, 0) && !b.pending);
+}
+
 static void finals(void)
 {
     Final f = {.there = true};
@@ -401,6 +418,7 @@ int main(void)
 
     opened();
     timer_block();
+    limited();
     finals();
     pins();
 

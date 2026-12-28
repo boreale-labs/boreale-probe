@@ -307,6 +307,28 @@ bool probe_write_close(const ProbeWriteOps *ops, ProbeBackup *backup)
     return true;
 }
 
+bool probe_write_limit(const ProbeWriteOps *ops, ProbeBackup *backup, unsigned weekday)
+{
+    if (backup->newer || ops->blocked(ops->ctx, ProbeWrite_Timer) || !may(ops, ProbeWrite_Timer)) return false;
+    if (backup->pending >> ProbeWrite_Timer & 1u && !probe_write_unlimit(ops, backup)) return false;
+    uint8_t before[PROBE_WRITE_SIZE_MAX] = {0}, after[PROBE_WRITE_SIZE_MAX] = {0};
+    if (ops->read(ops->ctx, ProbeWrite_Timer, before)) return false;
+    uint16_t block[PT_U16_COUNT];
+    memcpy(block, before, sizeof(block));
+    if (pt_configured(block) || !keep(ops, backup, ProbeWrite_Timer, before)) return false;
+    probe_write_change(ProbeWrite_Timer, before, after, weekday);
+    if (!write_at(ops, ProbeWrite_Timer, "change", after) && reads_as(ops, ProbeWrite_Timer, after)) return true;
+    probe_write_unlimit(ops, backup);
+    return false;
+}
+
+bool probe_write_unlimit(const ProbeWriteOps *ops, ProbeBackup *backup)
+{
+    if (!put_back(ops, ProbeWrite_Timer, backup->value[ProbeWrite_Timer])) return false;
+    released(ops, backup, ProbeWrite_Timer);
+    return true;
+}
+
 ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id, unsigned weekday)
 {
     ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};

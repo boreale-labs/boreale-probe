@@ -190,6 +190,9 @@ the plugin files, restart the console: an older one still running would take a
 `check` for an unlock, and no write would follow. The probe then shows
 `held: restart the console`.
 
+With a PIN, nothing can be proven while the console is already unlocked: the
+probe then writes nothing and shows `held: let the console sleep`.
+
 **To remove it**, delete the folder `kaihen/plugins/boreale-rescue/` and restart
 the console.
 

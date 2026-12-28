@@ -256,7 +256,8 @@ static void rescues(void)
     c = (Card){.pin = false, .running = true};
     CHECK(probe_rescue_trial(&t) == ProbeRescued_Blocked && !c.flag && !c.waited);
     c = (Card){.pin = true, .unlocked = true};
-    CHECK(probe_rescue_trial(&t) == ProbeRescued_Blocked && c.unlocked);
+    CHECK(probe_rescue_trial(&t) == ProbeRescued_Open && c.unlocked && !c.flag);
+    CHECK(!strcmp(probe_rescued_name(ProbeRescued_Open), "already unlocked"));
     CHECK(!strcmp(probe_rescued_name(ProbeRescued_Proven), "proven"));
 
     // Before any write: it runs and reads, and nothing changes.

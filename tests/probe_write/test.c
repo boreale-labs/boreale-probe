@@ -119,6 +119,17 @@ static void opened(void)
     CHECK(!probe_write_open(&ops, &b, ProbeWrite_Alarm) && !f.value[ProbeWrite_Unlock][0]);
 }
 
+// The console sets the block's first byte (the timer on) by itself: not a
+// difference. Any other byte is.
+static void timer_block(void)
+{
+    uint8_t a[PROBE_WRITE_SIZE_MAX] = {0}, b[PROBE_WRITE_SIZE_MAX] = {0};
+    b[0] = 1;
+    CHECK(probe_write_same(ProbeWrite_Timer, a, b));
+    b[1] = 1;
+    CHECK(!probe_write_same(ProbeWrite_Timer, a, b));
+}
+
 static void finals(void)
 {
     Final f = {.there = true};
@@ -389,6 +400,7 @@ int main(void)
     CHECK(!strcmp(line, "level: refused (0x0000F601)"));
 
     opened();
+    timer_block();
     finals();
     pins();
 

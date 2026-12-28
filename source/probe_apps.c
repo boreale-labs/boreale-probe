@@ -159,6 +159,7 @@ void probe_facts_rescue(ProbeFacts *facts, ProbeRescued result)
     case ProbeRescued_Proven:      *fact = (ProbeRead){ProbeRead_Ok, 0, NULL}; break;
     case ProbeRescued_StillLocked: *fact = (ProbeRead){ProbeRead_Failed, 0, "asked, but not unlocked"}; break;
     case ProbeRescued_NotRelocked: *fact = (ProbeRead){ProbeRead_Failed, 0, "unlocked, and NOT locked again"}; break;
+    case ProbeRescued_Open:        *fact = (ProbeRead){ProbeRead_NotTried, 0, "the console was already unlocked"}; break;
     case ProbeRescued_NoAnswer:    *fact = (ProbeRead){ProbeRead_NotTried, 0, "the rescue plugin is not running"}; break;
     default:                       *fact = (ProbeRead){ProbeRead_NotTried, 0, NULL}; break;
     }

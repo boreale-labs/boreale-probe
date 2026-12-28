@@ -150,9 +150,13 @@ ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops)
         ops->line(ops->ctx, "blocked: no PIN is set, there is nothing to unlock");
         return ProbeRescued_Blocked;
     }
-    if (ops->unlocked(ops->ctx, &unlocked) || unlocked) {
-        ops->line(ops->ctx, "blocked: already unlocked, or unreadable");
+    if (ops->unlocked(ops->ctx, &unlocked)) {
+        ops->line(ops->ctx, "blocked: the lock cannot be read");
         return ProbeRescued_Blocked;
+    }
+    if (unlocked) {
+        ops->line(ops->ctx, "blocked: already unlocked, let the console sleep");
+        return ProbeRescued_Open;
     }
     ops->line(ops->ctx, "writing the RESCUE file");
     if (!ops->ask(ops->ctx, "")) return ProbeRescued_Unwritten;
@@ -171,6 +175,6 @@ ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops)
 
 const char *probe_rescued_name(ProbeRescued r)
 {
-    static const char *const NAMES[] = {"blocked", "not asked", "no answer", "still locked", "left unlocked", "proven"};
+    static const char *const NAMES[] = {"blocked", "already unlocked", "not asked", "no answer", "still locked", "left unlocked", "proven"};
     return (size_t)r < sizeof(NAMES) / sizeof(*NAMES) ? NAMES[r] : "?";
 }

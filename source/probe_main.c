@@ -1076,19 +1076,27 @@ static ProbeWriteOps write_ops(void)
 // The rescue comes first: before each write the plugin answers, and with a PIN
 // it has unlocked once in this run. Set when it did not: no write follows.
 static bool s_rescue_failed, s_rescue_proven, s_rescue_started, s_rescue_old;
+// The plugin did not answer when last asked; the console was found unlocked.
+static bool s_rescue_silent, s_rescue_open;
 // This run set 0000 on a console that had no PIN.
 static bool s_pin_ours;
 
 #define HELD     "held: the rescue is not proven"
 #define HELD_OLD "held: restart the console"
+#define HELD_OPEN "held: let the console sleep"
 
 static bool rescue_ready(const char *trial);
+
+static const char *held_why(void)
+{
+    return s_rescue_old ? HELD_OLD : s_rescue_open ? HELD_OPEN : HELD;
+}
 
 // Whether nothing may be written; the trial is then ended.
 static bool write_held(const char *trial)
 {
     if (rescue_ready(trial)) return false;
-    result(s_rescue_old ? HELD_OLD : HELD);
+    result("%s", held_why());
     t_end(trial);
     return true;
 }
@@ -1387,6 +1395,7 @@ static ProbeRescued rescue_unlocks(void)
     state_step(NULL);
     probe_facts_rescue(&s_facts, r);
     s_rescue_proven = r == ProbeRescued_Proven;
+    s_rescue_open = r == ProbeRescued_Open;
     return r;
 }
 
@@ -1430,6 +1439,7 @@ static bool rescue_ready(const char *trial)
     }
     s_write_trial = trial;
     bool ready = rescue_answers();
+    s_rescue_silent = !ready;
 #ifdef __SWITCH2__
     bool set = false;
     if (ready && !s_rescue_proven) {
@@ -1445,7 +1455,11 @@ static void t41_rescue(void)
 {
     t_begin("T41", "write: unlock through the rescue plugin");
     s_write_trial = "T41";
-    if (s_rescue_failed || !rescue_answers()) {
+    if (s_rescue_failed && !s_rescue_silent) {
+        // The plugin answered: what held the writes stands, not "no answer".
+        rescue_lost("T41");
+        result("%s", held_why());
+    } else if (s_rescue_failed || !rescue_answers()) {
         rescue_lost("T41");
         probe_facts_rescue(&s_facts, ProbeRescued_NoAnswer);
         if (s_rescue_old) result(HELD_OLD);
@@ -2388,7 +2402,7 @@ static void run_selected(ProbeMask mask)
     s_have_plugin = false;
     s_backup_taken = false;
     s_rescue_failed = s_rescue_proven = s_pin_ours = false;
-    s_rescue_started = s_rescue_old = false;
+    s_rescue_started = s_rescue_old = s_rescue_silent = s_rescue_open = false;
     build_context();
     s_facts.host = s_host;
     s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());

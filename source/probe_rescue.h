@@ -45,7 +45,8 @@ bool probe_rescue_run(const ProbeRescueOps *ops, ProbeRescueAsk ask);
 #define PROBE_RESCUE_WAIT_MS 15000u
 
 typedef enum {
-    ProbeRescued_Blocked = 0,   // no PIN, already unlocked, or unreadable
+    ProbeRescued_Blocked = 0,   // no PIN, or unreadable
+    ProbeRescued_Open,          // already unlocked: nothing to prove until it locks again
     ProbeRescued_Unwritten,     // the request could not be written
     ProbeRescued_NoAnswer,      // nobody took the request: the plugin is not running
     ProbeRescued_StillLocked,   // taken, but not unlocked

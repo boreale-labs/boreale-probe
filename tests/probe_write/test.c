@@ -215,7 +215,7 @@ static void c_wait(void *ctx, unsigned ms)
     if (c->running && c->flag && c->waited % 2000 == 0) {
         c->flag = false;
         if (c->deaf) return;
-        if (!strcmp(c->word, "check")) c_line(c, PROBE_RESCUE_READY);
+        if (!strcmp(c->word, "check")) c_line(c, c->pin_rc ? "check: cannot read the parental controls" : PROBE_RESCUE_READY);
         else if (!strcmp(c->word, "delete")) c->pin = false;
         else c->unlocked = true;
     }
@@ -260,12 +260,15 @@ static void rescues(void)
     CHECK(!strcmp(probe_rescued_name(ProbeRescued_Proven), "proven"));
 
     // Before any write: it runs and reads, and nothing changes.
+    bool old = true;
     c = (Card){.pin = false, .running = true};
-    CHECK(probe_rescue_ping(&t) && !c.unlocked && !c.erased && !c.flag);
+    CHECK(probe_rescue_ping(&t, &old) && !old && !c.unlocked && !c.erased && !c.flag);
     c = (Card){.pin = false};
-    CHECK(!probe_rescue_ping(&t) && !c.flag);
+    CHECK(!probe_rescue_ping(&t, &old) && !old && !c.flag);
     c = (Card){.running = true, .deaf = true};   // takes it, never answers: an older plugin
-    CHECK(!probe_rescue_ping(&t));
+    CHECK(!probe_rescue_ping(&t, &old) && old && strstr(c.said, PROBE_RESCUE_OLD));
+    c = (Card){.pin_rc = 1, .running = true};   // answers it cannot read: not an older one
+    CHECK(!probe_rescue_ping(&t, &old) && !old);
     c = (Card){.pin = true, .running = true};
     CHECK(probe_rescue_delete_trial(&t) && !c.pin);
     c = (Card){.pin = true};

@@ -187,7 +187,8 @@ plugin, writes the file, waits for the console to unlock (`proven`), and locks
 it again. `no answer` means the plugin is not running. `delete` is tried by T40
 when the console had no PIN. Nothing was run on a console yet. After replacing
 the plugin files, restart the console: an older one still running would take a
-`check` for an unlock, and no write would follow.
+`check` for an unlock, and no write would follow. The probe then shows
+`held: restart the console`.
 
 **To remove it**, delete the folder `kaihen/plugins/boreale-rescue/` and restart
 the console.

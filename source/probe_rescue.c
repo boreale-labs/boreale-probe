@@ -123,10 +123,12 @@ static bool is_gone(const ProbeRescueTrialOps *ops)
     return !ops->pin_set(ops->ctx, &set) && !set;
 }
 
-bool probe_rescue_ping(const ProbeRescueTrialOps *ops)
+bool probe_rescue_ping(const ProbeRescueTrialOps *ops, bool *old)
 {
-    const bool ready = ops->ask(ops->ctx, "check") && taken(ops) && until(ops, is_ready);
-    ops->line(ops->ctx, ready ? "the rescue plugin answers" : "the rescue plugin does not answer");
+    const bool took = ops->ask(ops->ctx, "check") && taken(ops);
+    const bool ready = took && until(ops, is_ready);
+    *old = took && !ready && !ops->answered(ops->ctx, "check:");
+    ops->line(ops->ctx, ready ? "the rescue plugin answers" : *old ? PROBE_RESCUE_OLD : "the rescue plugin does not answer");
     return ready;
 }
 

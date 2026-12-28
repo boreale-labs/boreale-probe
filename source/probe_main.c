@@ -1075,11 +1075,12 @@ static ProbeWriteOps write_ops(void)
 
 // The rescue comes first: before each write the plugin answers, and with a PIN
 // it has unlocked once in this run. Set when it did not: no write follows.
-static bool s_rescue_failed, s_rescue_proven, s_rescue_started;
+static bool s_rescue_failed, s_rescue_proven, s_rescue_started, s_rescue_old;
 // This run set 0000 on a console that had no PIN.
 static bool s_pin_ours;
 
-#define HELD "held: the rescue is not proven"
+#define HELD     "held: the rescue is not proven"
+#define HELD_OLD "held: restart the console"
 
 static bool rescue_ready(const char *trial);
 
@@ -1087,7 +1088,7 @@ static bool rescue_ready(const char *trial);
 static bool write_held(const char *trial)
 {
     if (rescue_ready(trial)) return false;
-    result(HELD);
+    result(s_rescue_old ? HELD_OLD : HELD);
     t_end(trial);
     return true;
 }
@@ -1370,7 +1371,7 @@ static bool rescue_answers(void)
         s_rescue_started = true;
     }
     const ProbeRescueTrialOps ops = rescue_ops();
-    return probe_rescue_ping(&ops);
+    return probe_rescue_ping(&ops, &s_rescue_old);
 #else
     return true;
 #endif
@@ -1447,7 +1448,8 @@ static void t41_rescue(void)
     if (s_rescue_failed || !rescue_answers()) {
         rescue_lost("T41");
         probe_facts_rescue(&s_facts, ProbeRescued_NoAnswer);
-        result("rescue %s", probe_rescued_name(ProbeRescued_NoAnswer));
+        if (s_rescue_old) result(HELD_OLD);
+        else result("rescue %s", probe_rescued_name(ProbeRescued_NoAnswer));
     } else {
         const ProbeRescued r = rescue_unlocks();
         // Blocked with no PIN: the plugin answers, and there is no one to lock out.
@@ -2386,7 +2388,7 @@ static void run_selected(ProbeMask mask)
     s_have_plugin = false;
     s_backup_taken = false;
     s_rescue_failed = s_rescue_proven = s_pin_ours = false;
-    s_rescue_started = false;
+    s_rescue_started = s_rescue_old = false;
     build_context();
     s_facts.host = s_host;
     s_facts.launch = probe_launch_from_applet((int)appletGetAppletType());

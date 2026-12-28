@@ -71,7 +71,9 @@ void probe_write_change(ProbeWriteId id, const uint8_t *before, uint8_t *after, 
 bool probe_write_same(ProbeWriteId id, const uint8_t *a, const uint8_t *b)
 {
     if (id == ProbeWrite_Clock) return llabs((long long)(get_s64(a) - get_s64(b))) <= CLOCK_SLACK_S;
-    return memcmp(a, b, PROBE_WRITES[id].size) == 0;
+    // The block's first byte is the console's: cleared on a write, set again by itself.
+    const size_t from = id == ProbeWrite_Timer ? 1 : 0;
+    return memcmp(a + from, b + from, PROBE_WRITES[id].size - from) == 0;
 }
 
 // ---- the backup ----
@@ -172,6 +174,15 @@ static uint32_t write_at(const ProbeWriteOps *ops, ProbeWriteId id, const char *
     return rc;
 }
 
+static void say_value(const ProbeWriteOps *ops, ProbeWriteId id, const char *what, const uint8_t *value)
+{
+    char line[2 * PROBE_WRITE_SIZE_MAX + 64];
+    int n = snprintf(line, sizeof(line), "%s: %s ", PROBE_WRITES[id].key, what);
+    for (size_t i = 0; i < PROBE_WRITES[id].size && n > 0 && (size_t)n < sizeof(line) - 2; i++)
+        n += snprintf(line + n, sizeof(line) - (size_t)n, "%02x", value[i]);
+    ops->log(ops->ctx, true, line);
+}
+
 static bool reads_as(const ProbeWriteOps *ops, ProbeWriteId id, const uint8_t *want)
 {
     uint8_t now[PROBE_WRITE_SIZE_MAX] = {0};
@@ -179,6 +190,11 @@ static bool reads_as(const ProbeWriteOps *ops, ProbeWriteId id, const uint8_t *w
     const bool same = !rc && probe_write_same(id, now, want);
     if (rc) say(ops, true, id, "read back failed", rc);
     else say(ops, !same, id, same ? "read back: as written" : "read back: not what was written", 0);
+    // Settings only, never the PIN: what differs is what tells why.
+    if (!rc && !same) {
+        say_value(ops, id, "written", want);
+        say_value(ops, id, "read", now);
+    }
     return same;
 }
 

@@ -22,6 +22,8 @@ typedef enum {
 
 // The line that answers a check. A plugin that does not know checks never writes it.
 #define PROBE_RESCUE_READY "check: ready"
+// A check taken and answered as something else: the plugin in memory predates it.
+#define PROBE_RESCUE_OLD   "an older rescue plugin is still running: restart the console"
 
 typedef struct {
     uint32_t (*pin_set)(void *ctx, bool *set);
@@ -66,7 +68,8 @@ typedef struct {
 
 ProbeRescued probe_rescue_trial(const ProbeRescueTrialOps *ops);
 // Whether the plugin runs now and reads the parental controls. Changes nothing.
-bool probe_rescue_ping(const ProbeRescueTrialOps *ops);
+// `old`: a plugin older than checks took the request.
+bool probe_rescue_ping(const ProbeRescueTrialOps *ops, bool *old);
 // The plugin removes the PIN, and it reads back as gone. Only for a PIN the
 // probe set itself on a console that had no parental controls.
 bool probe_rescue_delete_trial(const ProbeRescueTrialOps *ops);

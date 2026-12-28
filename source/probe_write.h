@@ -152,6 +152,10 @@ ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, 
 bool probe_write_open(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id);
 // Locks again. False: still unlocked, until the console sleeps.
 bool probe_write_close(const ProbeWriteOps *ops, ProbeBackup *backup);
+// Puts a limit on the day after tomorrow when no limit and no bedtime is set,
+// for the alarm to have something to warn of. True: probe_write_unlimit follows.
+bool probe_write_limit(const ProbeWriteOps *ops, ProbeBackup *backup, unsigned weekday);
+bool probe_write_unlimit(const ProbeWriteOps *ops, ProbeBackup *backup);
 
 // "proven", "refused", "ignored", "blocked", "unread", "not-saved", "fell", "NOT-PUT-BACK", "not-run".
 const char *probe_written_name(ProbeWritten outcome);

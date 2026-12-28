@@ -466,6 +466,9 @@ A value that does not read back as written goes to the log, both ways, in hex.
 The first byte of the limits' block is left out of the comparison: the console
 sets it itself.
 
+With no limit and no bedtime set, T33 puts a limit on the day after tomorrow
+while it tries the alarm, and takes it away.
+
 While the play timer counts, T33 (the alarm) and T34 unlock with the stored PIN
 for their write and lock again. The counter itself is left alone while the timer
 counts. T33 and T34 need a PIN: without one, the line says `blocked`.

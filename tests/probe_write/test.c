@@ -16,6 +16,7 @@ typedef struct {
     bool        stick[ProbeWrite_Count];    // keeps the first new value it gets
     bool        stuck[ProbeWrite_Count];
     const char *blocked;
+    bool counting;
     const char *fell;
     bool        no_save;
     unsigned    writes;
@@ -42,7 +43,15 @@ static uint32_t f_write(void *ctx, ProbeWriteId id, const uint8_t *value)
     return 0;
 }
 
-static const char *f_blocked(void *ctx, ProbeWriteId id) { (void)id; return ((Fake *)ctx)->blocked; }
+static const char *f_blocked(void *ctx, ProbeWriteId id)
+{
+    const Fake *f = ctx;
+    // The play timer counts: its writes wait for an unlock.
+    if (f->counting && id == ProbeWrite_Unlock) return f->value[id][0] ? "already unlocked" : NULL;
+    if (f->counting && (id == ProbeWrite_Alarm || id == ProbeWrite_Timer))
+        return f->value[ProbeWrite_Unlock][0] ? NULL : "the timer counts";
+    return f->blocked;
+}
 
 static bool f_save(void *ctx, const ProbeBackup *b)
 {
@@ -93,6 +102,22 @@ static uint32_t n_act(void *ctx, ProbeFinal which)
 static bool n_may(void *ctx, const char *step) { (void)step; return !((Final *)ctx)->fell; }
 static void n_step(void *ctx, const char *step) { (void)ctx; (void)step; }
 static void n_log(void *ctx, bool warning, const char *line) { (void)ctx; (void)warning; (void)line; }
+
+// A write the counting timer holds back: unlocked for it, then locked again.
+static void opened(void)
+{
+    Fake f = {.counting = true};
+    ProbeBackup b = {0};
+    const ProbeWriteOps ops = ops_of(&f);
+    CHECK(probe_write_run(&ops, &b, ProbeWrite_Alarm, 0).outcome == ProbeWritten_Blocked);
+    CHECK(probe_write_open(&ops, &b, ProbeWrite_Alarm) && f.value[ProbeWrite_Unlock][0]);
+    CHECK(b.pending >> ProbeWrite_Unlock & 1u);
+    CHECK(probe_write_run(&ops, &b, ProbeWrite_Alarm, 0).outcome == ProbeWritten_Proven);
+    CHECK(probe_write_close(&ops, &b) && !f.value[ProbeWrite_Unlock][0] && !b.pending);
+    // Nothing held back: left locked.
+    f.counting = false;
+    CHECK(!probe_write_open(&ops, &b, ProbeWrite_Alarm) && !f.value[ProbeWrite_Unlock][0]);
+}
 
 static void finals(void)
 {
@@ -363,6 +388,7 @@ int main(void)
     probe_write_line(line, sizeof(line), ProbeWrite_Level, &r);
     CHECK(!strcmp(line, "level: refused (0x0000F601)"));
 
+    opened();
     finals();
     pins();
 

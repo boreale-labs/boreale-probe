@@ -462,10 +462,9 @@ in the backup file: the next start says so, and nothing is put back on its own.
 Tick the trial again: it puts the saved value back first, and does not repeat the
 call that stopped the console.
 
-The play timer is left alone while it counts (the rule PlayGuard follows): T34
-also needs a PIN. Without one, or with the timer running, the line says
-`blocked`; unlock parental controls on the console, or take today's limit off,
-and run it again.
+While the play timer counts, T33 (the alarm) and T34 unlock with the stored PIN
+for their write and lock again. The counter itself is left alone while the timer
+counts. T33 and T34 need a PIN: without one, the line says `blocked`.
 
 Every write is read back, and each read back is in the log. T37 reads back only
 whether a PIN is set, never which one.

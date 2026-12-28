@@ -147,6 +147,11 @@ bool probe_write_same(ProbeWriteId id, const uint8_t *a, const uint8_t *b);
 
 // Tries one setting. `weekday`: today, 0 Sunday (the play timer changes another day).
 ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id, unsigned weekday);
+// Unlocks with the stored PIN when `id` is held back only because the console is
+// locked. True: it did, and probe_write_close must follow.
+bool probe_write_open(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id);
+// Locks again. False: still unlocked, until the console sleeps.
+bool probe_write_close(const ProbeWriteOps *ops, ProbeBackup *backup);
 
 // "proven", "refused", "ignored", "blocked", "unread", "not-saved", "fell", "NOT-PUT-BACK", "not-run".
 const char *probe_written_name(ProbeWritten outcome);

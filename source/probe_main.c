@@ -1125,7 +1125,12 @@ static void write_trial(const char *trial, const char *what, ProbeWriteId first,
     for (int id = first; id <= (int)last && !s_closing; id++) {
         // Asked again before each write after the first.
         if (id != (int)first && !rescue_ready(trial)) break;
+        // PlayGuard unlocks to change what the counting timer holds: so does this.
+        const bool opened = (id == ProbeWrite_Alarm || id == ProbeWrite_Timer) &&
+                            probe_write_open(&ops, &s_backup, (ProbeWriteId)id);
         const ProbeWriteResult r = probe_write_run(&ops, &s_backup, (ProbeWriteId)id, probe_write_weekday());
+        if (opened && !probe_write_close(&ops, &s_backup))
+            probe_logl(&s_log, ProbeLevel_Error, "%s NOT locked again: it locks when the console sleeps", trial);
         probe_facts_write(&s_facts, (ProbeWriteId)id, &r);
         if (r.outcome == ProbeWritten_NotBack)
             probe_logl(&s_log, ProbeLevel_Error, "%s %s was NOT put back: the value before is in %s", trial, PROBE_WRITES[id].name,

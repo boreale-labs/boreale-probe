@@ -272,6 +272,25 @@ static ProbeWriteResult one(const ProbeWriteOps *ops, ProbeBackup *backup, Probe
     return r;
 }
 
+bool probe_write_open(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id)
+{
+    if (backup->newer || !ops->blocked(ops->ctx, id) || ops->blocked(ops->ctx, ProbeWrite_Unlock)) return false;
+    uint8_t locked[PROBE_WRITE_SIZE_MAX] = {0}, open[PROBE_WRITE_SIZE_MAX] = {1};
+    if (!may(ops, ProbeWrite_Unlock) || ops->read(ops->ctx, ProbeWrite_Unlock, locked) || locked[0]) return false;
+    if (!keep(ops, backup, ProbeWrite_Unlock, locked)) return false;
+    if (!write_at(ops, ProbeWrite_Unlock, "change", open) && reads_as(ops, ProbeWrite_Unlock, open)) return true;
+    probe_write_close(ops, backup);
+    return false;
+}
+
+bool probe_write_close(const ProbeWriteOps *ops, ProbeBackup *backup)
+{
+    const uint8_t locked[PROBE_WRITE_SIZE_MAX] = {0};
+    if (!put_back(ops, ProbeWrite_Unlock, locked)) return false;
+    released(ops, backup, ProbeWrite_Unlock);
+    return true;
+}
+
 ProbeWriteResult probe_write_run(const ProbeWriteOps *ops, ProbeBackup *backup, ProbeWriteId id, unsigned weekday)
 {
     ProbeWriteResult r = {ProbeWritten_NotRun, 0, NULL};

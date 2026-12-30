@@ -2,8 +2,9 @@ name: release-please
 
 # On every push to main, release-please keeps a "chore(main): release X.Y.Z"
 # pull request up to date (CHANGELOG.md) from the conventional commits.
-# Merging that PR creates the vX.Y.Z tag and the GitHub release, as a
-# pre-release; release.yml then attaches the .nro files to it and publishes it.
+# Merging that PR creates the vX.Y.Z tag and the GitHub release, as a draft;
+# release.yml then attaches the .nro files to it and publishes it. Once
+# published, a release takes no other file (immutable releases).
 #
 # By hand on another branch, or with "dry-run", it only writes in the run's
 # summary what it would do with that branch's configuration.
@@ -38,11 +39,6 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           target-branch: ${{ github.ref_name }}
           dry-run: ${{ inputs.dry-run || github.ref != 'refs/heads/main' }}
-          # Until its files are attached: releases/latest stays on the previous
-          # release meanwhile, and on it should the build fail. release-please
-          # already makes a 0.x release so ("prerelease" in its config); this
-          # covers the others.
-          prerelease: "true"
 
   assets:
     needs: release-please

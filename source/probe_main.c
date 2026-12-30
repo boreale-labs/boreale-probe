@@ -452,6 +452,36 @@ static ProbeHost probe_host(void)
 // the report and the log. Everything here is read, nothing is asked of a service.
 static char s_context[520];
 
+#ifdef __SWITCH2__
+// The kaiHEN that runs: its HEN protocol, and what that and the card's
+// system.json say of it (boreale-link's rule, CONSOLE_KAIHEN_MIN).
+typedef struct {
+    uint32_t      protocol;   // 0: HEN could not be asked
+    ConsoleKaihen support;
+    char          version[32];
+} HenRunning;
+
+static HenRunning hen_read(void)
+{
+    HenRunning out = {0};
+    Service ro, hen;
+    if (R_SUCCEEDED(kaihenGetRoSession(&ro))) {
+        if (R_SUCCEEDED(kaihenOpenHomebrewSession(&ro, &hen))) {
+            HenStatus status;
+            memset(&status, 0, sizeof(status));
+            if (R_SUCCEEDED(henGetStatus(&hen, &status))) out.protocol = status.protocol_version;
+            serviceClose(&hen);
+        }
+        serviceClose(&ro);
+    }
+    char json[512];
+    const size_t got = sd_read_text("/kaihen/system.json", json, sizeof(json));
+    if (!console_kaihen_version(json, got, out.version)) out.version[0] = '\0';
+    out.support = console_kaihen_support(out.protocol, out.version);
+    return out;
+}
+#endif
+
 static void build_context(void)
 {
     char stamp[24];
@@ -470,6 +500,11 @@ static void build_context(void)
             if (json[i] == '\n' || json[i] == '\r' || json[i] == '\t') json[i] = ' ';
         snprintf(s_context + n, sizeof(s_context) - n, "kaihen/system.json=%s\n", json);
     }
+#ifdef __SWITCH2__
+    const HenRunning hen = hen_read();
+    n = strlen(s_context);
+    if (hen.protocol) snprintf(s_context + n, sizeof(s_context) - n, "kaihen.protocol=%u\n", (unsigned)hen.protocol);
+#endif
 }
 
 // The files of the log folder that are stamped reports, beyond the newest PROBE_REPORTS_KEEP.
@@ -648,6 +683,11 @@ static void t0_context(void)
             serviceClose(&hen);
         }
     }
+    const HenRunning running = hen_read();
+    const char *old = probe_hen_why(running.support);
+    probe_logl(&s_log, old ? ProbeLevel_Warning : ProbeLevel_Info, "kaihen: card version \"%s\" fork=%s protocol=%u: %s",
+               running.version, console_kaihen_fork(false, running.version), (unsigned)running.protocol,
+               old ? old : running.support == ConsoleKaihen_Ok ? "supported" : "unknown");
 #endif
     t_end("T0");
 }
@@ -1089,7 +1129,14 @@ static bool rescue_ready(const char *trial);
 
 static const char *held_why(void)
 {
-    return s_rescue_old ? HELD_OLD : s_rescue_open ? HELD_OPEN : HELD;
+    if (s_rescue_old) return HELD_OLD;
+    if (s_rescue_open) return HELD_OPEN;
+#ifdef __SWITCH2__
+    // A kaiHEN too old to start the rescue says so, rather than "not proven".
+    const char *old = s_rescue_silent ? probe_hen_why(hen_read().support) : NULL;
+    if (old) return old;
+#endif
+    return HELD;
 }
 
 // Whether nothing may be written; the trial is then ended.
@@ -1262,47 +1309,42 @@ static bool sd_exists(const char *path);
 
 #ifdef __SWITCH2__
 // Each plugin is in a folder of its own and none starts with kaiHEN
-// ("auto_start": false): one that dies before kaiHEN reaches it would hold the
-// boot for ever. This program starts them, once the console is up.
+// (flags/manual.flag): this program starts them, once the console is up.
 #define PLUGIN_NAME       "boreale-probe"
 #define PLUGIN_NSO        PLUGINS_DIR "/" PLUGIN_NAME "/" PLUGIN_NAME ".nso"
 #define RESCUE_NAME       "boreale-rescue"
 #define RESCUE_NSO        PLUGINS_DIR "/" RESCUE_NAME "/" RESCUE_NAME ".nso"
 #define PLUGIN_WAIT_S     40
-#define HEN_RUN_ACTION    100
-#define HEN_ACTION_STATUS 101
-#define HEN_ACTION_START  1
-#define HEN_PHASE_DONE    3
 #define HEN_UNKNOWN       0x1ba0a
+#define HEN_TOO_OLD       MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer)
 
-// Asks HEN to start the plugin. 0 once HEN accepted it and the action ended well.
+// Asks HEN to start the plugin. 0 once HEN accepted it and the action ended well;
+// HEN_TOO_OLD, nothing asked, under a kaiHEN the plugins are not built for.
 static Result plugin_start(const char *trial, const char *name)
 {
+    const char *old = probe_hen_why(hen_read().support);
+    if (old) {
+        probe_logl(&s_log, ProbeLevel_Warning, "%s %s not started: %s", trial, name, old);
+        return HEN_TOO_OLD;
+    }
     Service ro, hen;
     Result rc = kaihenGetRoSession(&ro);
     if (R_FAILED(rc)) return rc;
     rc = kaihenOpenHomebrewSession(&ro, &hen);
     if (R_FAILED(rc)) return rc;
-    struct {
-        char name[64];
-        u32  action, reserved;
-    } in = {{0}, HEN_ACTION_START, 0};
-    snprintf(in.name, sizeof(in.name), "%s", name);
-    rc = serviceDispatchIn(&hen, HEN_RUN_ACTION, in);
+    HenPluginName plugin;
+    memset(&plugin, 0, sizeof(plugin));
+    snprintf(plugin.name, sizeof(plugin.name), "%s", name);
+    rc = henRunPluginAction(&hen, &plugin, HenPluginAction_Start);
     probe_log(&s_log, "%s RunPluginAction(start %s) rc=%s", trial, name, RC(rc));
     for (int i = 0; R_SUCCEEDED(rc) && i < PLUGIN_WAIT_S * 4; i++) {
-        struct {
-            u32    phase, stage;
-            Result result;
-            u32    outcome;
-            u64    process_id;
-        } st = {0};
-        const Result status_rc = serviceDispatchOut(&hen, HEN_ACTION_STATUS, st);
+        HenPluginActionStatus st = {0};
+        const Result status_rc = henGetPluginActionStatus(&hen, &st);
         if (R_FAILED(status_rc)) {
             probe_logl(&s_log, ProbeLevel_Warning, "%s action status rc=%s", trial, RC(status_rc));
             break;
         }
-        if (st.phase == HEN_PHASE_DONE) {
+        if (st.phase == HenPluginActionPhase_Finished) {
             probe_log(&s_log, "%s action finished stage=%u outcome=%u result=%s", trial, (unsigned)st.stage, (unsigned)st.outcome, RC(st.result));
             rc = st.result;
             break;
@@ -2045,6 +2087,10 @@ static void t19_plugin_status(void)
             for (s64 i = 0; R_SUCCEEDED(rc) && i < read && i < PLUGINS_LISTED; i++) {
                 probe_logl(&s_log, ProbeLevel_Verbose, "T19 sd [%2d] %s \"%s\"", (int)i,
                            entries[i].type == FsDirEntryType_Dir ? "dir " : "file", entries[i].name);
+                // kaiHEN 1.0.0 moves a loose .nso into its folder, over the one there.
+                if (entries[i].type == FsDirEntryType_File && !strncmp(entries[i].name, "boreale-", 8) && strstr(entries[i].name, ".nso"))
+                    probe_logl(&s_log, ProbeLevel_Warning, "T19 delete %s/%s: kaiHEN would move it over the plugin in its folder",
+                               PLUGINS_DIR, entries[i].name);
             }
             if (read > PLUGINS_LISTED) probe_logl(&s_log, ProbeLevel_Debug, "T19 list cut at %d entries", PLUGINS_LISTED);
             fsDirClose(&dir);
@@ -2057,8 +2103,8 @@ static void t19_plugin_status(void)
 //
 // The same services and reads from a program of its own. The plugin is copied to
 // the card by hand and does nothing unless armed: this trial arms it (one run),
-// asks HEN to start it and reads its file. HEN's plugin commands (libkaihen/protocol.h,
-// 100 and 101) are not in the released devkit's headers, so they are sent here.
+// asks HEN to start it and reads its file. HEN starts it
+// with its plugin commands (libkaihen/protocol.h).
 
 #ifdef __SWITCH2__
 // The result on the card, into s_plugin; false when there is none to show.
@@ -2099,8 +2145,9 @@ static void t24_plugin(void)
         return;
     }
     const Result rc = plugin_start("T24", PLUGIN_NAME);
+    const char *old = rc == HEN_TOO_OLD ? probe_hen_why(hen_read().support) : NULL;
     if (rc == HEN_UNKNOWN)
-        probe_logl(&s_log, ProbeLevel_Warning, "T24 this kaiHEN cannot start a plugin from a homebrew (20261219.1 can)");
+        probe_logl(&s_log, ProbeLevel_Warning, "T24 this kaiHEN cannot start a plugin from a homebrew (%s can)", CONSOLE_KAIHEN_MIN);
     // The plugin removes the request as it starts, then writes as it goes.
     bool started = !sd_exists(PROBE_PLUGIN_ARM);
     for (int i = 0; rc == 0 && i < PLUGIN_WAIT_S * 4; i++) {
@@ -2114,7 +2161,8 @@ static void t24_plugin(void)
     s_have_plugin = started && plugin_read();
     if (!s_have_plugin) {
         probe_logl(&s_log, ProbeLevel_Warning, "T24 no result: started=%d rc=%s newer=%d", started ? 1 : 0, RC(rc), s_plugin.newer ? 1 : 0);
-        result(rc == HEN_UNKNOWN ? "this kaiHEN cannot start it (rc %s)" : "no result (rc %s)", RC(rc));
+        if (old) result("%s", old);
+        else result(rc == HEN_UNKNOWN ? "this kaiHEN cannot start it (rc %s)" : "no result (rc %s)", RC(rc));
     } else {
         probe_logl(&s_log, s_plugin.finished ? ProbeLevel_Info : ProbeLevel_Warning, "T24 result finished=%d crashed_in=\"%s\" skipped=%u",
                    s_plugin.finished ? 1 : 0, s_plugin.crashed, (unsigned)s_plugin.skip_count);

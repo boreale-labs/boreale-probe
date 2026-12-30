@@ -119,8 +119,9 @@ static void rescue(void)
     if (report) fsFileClose(&s_file);
 }
 
-int main(void)
+static int plugin_main(void *ctx)
 {
+    (void)ctx;
     Handle ready = INVALID_HANDLE;
     if (R_FAILED(pluginRuntimeInitialize(&ready))) return 0;
     svcSignalEvent(ready);
@@ -141,4 +142,10 @@ int main(void)
 
     pluginRuntimeExit();
     return 0;
+}
+
+// kaiHEN 1.0.0 gives a plugin's main thread 8 KiB: the rescue has a stack of its own.
+int main(void)
+{
+    return pluginRunWithStack(plugin_main, NULL, 0);
 }

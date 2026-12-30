@@ -5,10 +5,9 @@
 # out/plugin/ is what to copy to the root of the SD card:
 # kaihen/plugins/{boreale-probe, boreale-rescue}/, each with its .nso,
 # toolbox.json and flags/manual.flag.
-# Neither starts with kaiHEN ("auto_start": false on SeanHeuc 20261219.1,
-# manual.flag on upstream's main): one that dies before kaiHEN reaches it would
-# hold the boot for ever. The probe starts them (T24, T41). An older kaiHEN
-# does not load folders.
+# Built for kaiHEN 1.0.0 or later. Neither starts with kaiHEN (flags/manual.flag;
+# "auto_start": false, which 1.0.0 ignores, is for a card with an older one): the
+# probe starts them once the console is up (T24, T41).
 ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
 endif
@@ -31,7 +30,7 @@ RNSO  := $(RDIR)/boreale-rescue.nso
 PROBE_BUILD ?= 0.0.0
 
 CFILES := main.c probe_plugin.c probe_apps.c probe_display.c probe_text.c probe_pctl.c probe_pctl_nx.c probe_write.c probe_write_nx.c probe_reads_nx.c \
-          pctl_ops.c pure.c fw_compat.c rescue.c time_ops.c write_guard.c sysinfo.c sys_platform.c \
+          pctl_ops.c pure.c fw_compat.c rescue.c time_ops.c write_guard.c sysinfo.c sys_platform.c console_info_pure.c \
           bl_kv.c bl_log.c bl_trace.c probe_nettest.c bl_jread.c bl_link_conf.c
 VPATH  := . $(ROOT)/source $(PG)/core $(KIT)/core $(LINK)/source
 ARCH   := $(SWITCH2_CPU) -mtp=soft -fPIE

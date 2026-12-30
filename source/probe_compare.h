@@ -52,7 +52,7 @@ typedef struct {
 typedef struct {
     ProbeFileKind kind;
     char          version[40], flavor[12];
-    char          utc[24], hos[16], firmware[24], mode[12], hen[200];
+    char          utc[24], hos[16], firmware[24], mode[12], hen[200], protocol[8];
     char          memory[96];     // the apps' "memory=" line: how it was started, what was left
     char          platform[96];   // the apps' "platform=" line: the system, and kaiHEN's plugins
     char          network[128], speed[24];   // T28's lines

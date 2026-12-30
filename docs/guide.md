@@ -95,7 +95,7 @@ It reads the two files and nothing else: no trial runs and no service is asked.
 | Shown | What |
 |---|---|
 | For PlayGuard and Pulka | a function that is `possible` on one and `impossible` on the other |
-| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, the system software (Atmosphère, or kaiHEN and its plugins), kaiHEN's description |
+| Console and firmware | Switch 1 or 2, the firmware, handheld or docked, the system software (Atmosphère, or kaiHEN and its plugins), kaiHEN's description and HEN's protocol number |
 | Services | a service open on one, refused on the other, or refused with another code |
 | Trials | another state (`ok`, `WARN`, `FAIL`) or another verdict |
 | Measured on one side only | a trial, service or function that one report did not measure: not a difference |
@@ -137,10 +137,11 @@ T38 and T39 are never asked of the plugin.
 1. Unzip onto the root of the SD card. You get two folders,
    `kaihen/plugins/boreale-probe/` and `boreale-rescue/`
    ([below](#the-rescue-plugin-switch-2)). **Neither starts with kaiHEN**
-   (`"auto_start": false`): kaiHEN waits without limit for a plugin it starts, so
-   one that dies early would freeze the loading. The probe starts them once the
-   console is up. It takes kaiHEN SeanHeuc 20261219.1 or one that loads plugin
-   folders; an older one ignores them.
+   (`flags/manual.flag`): the probe starts them once the console is up. **It takes
+   kaiHEN 1.0.0 or later** ([ouncebrew/kaihen](https://github.com/ouncebrew/kaihen/releases));
+   under an older one the probe does not start them and says so. kaiHEN 1.0.0
+   starts every plugin that has no `manual.flag`, and moves a loose `.nso` of
+   `kaihen/plugins/` into its folder: delete any `boreale-*.nso` left there.
 2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
 3. The **Apps** tab shows each function from the app and, on a chip, from the
    plugin. The report ends with the same, side by side.

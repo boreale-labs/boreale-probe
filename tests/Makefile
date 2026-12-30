@@ -9,7 +9,7 @@ INC     := -I. -I../source -I$(LINK)/source
 
 probe_SRC      := ../source/probe_text.c ../source/probe_menu.c ../source/probe_view.c ../source/probe_gfx.c \
                   ../source/probe_font.c ../source/probe_scene.c ../source/probe_journal.c \
-                  ../source/probe_apps.c ../source/probe_write.c $(LINK)/modules/playguard/core/pure.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c ../source/probe_share.c ../source/third_party/qrcodegen.c \
+                  ../source/probe_apps.c ../source/probe_write.c $(LINK)/modules/playguard/core/pure.c $(LINK)/modules/playguard/core/console_info_pure.c ../source/probe_pctl.c ../source/probe_plugin.c ../source/probe_compare.c ../source/probe_display.c ../source/probe_nettest.c ../source/probe_sd.c ../source/probe_share.c ../source/third_party/qrcodegen.c \
                   $(LINK)/source/bl_jread.c $(LINK)/source/bl_link_conf.c \
                   ../source/probe_assets.S $(LINK)/source/bl_kv.c $(LINK)/source/bl_log.c probe/test.c
 probe_link_SRC := ../source/probe_link.c probe_link/test.c

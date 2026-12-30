@@ -63,6 +63,7 @@ static void parse_context(ProbeParsed *out, const char *line)
     if ((v = value(line, "utc"))) take(out->utc, sizeof(out->utc), v, strlen(v));
     else if ((v = value(line, "firmware"))) take(out->firmware, sizeof(out->firmware), v, strlen(v));
     else if ((v = value(line, "kaihen/system.json"))) take(out->hen, sizeof(out->hen), v, strlen(v));
+    else if ((v = value(line, "kaihen.protocol"))) take(out->protocol, sizeof(out->protocol), v, strlen(v));
     else if ((v = value(line, "hos"))) {
         take(out->hos, sizeof(out->hos), v, strcspn(v, " "));
         const char *mode = strstr(v, " mode=");
@@ -363,6 +364,7 @@ static void compare_console(ProbeDiff *d, const ProbeParsed *a, const ProbeParse
     if (a->sd_card[0] && b->sd_card[0]) console_row(d, "SD card", a->sd_card, b->sd_card);
     rate_row(d, "SD card write", a->sd_write, b->sd_write);
     rate_row(d, "SD card read", a->sd_read, b->sd_read);
+    if (a->protocol[0] && b->protocol[0]) console_row(d, "HEN protocol", a->protocol, b->protocol);
     // kaiHEN's own line: absent means the card had no such file.
     // A long line is shown from just before where the two part, so the difference is on screen.
     if (strcmp(a->hen, b->hen) != 0) {

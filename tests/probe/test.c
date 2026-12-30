@@ -1265,6 +1265,11 @@ static void test_compare(void)
     other[n1 / 2] = '\0';
     CHECK(probe_report_parse(&b, other, n1) == ProbeFile_Foreign);
 
+    // Plugins are held under a kaiHEN older than the one they are built for.
+    CHECK(probe_hen_why(ConsoleKaihen_Ok) == NULL && probe_hen_why(ConsoleKaihen_Unknown) == NULL);
+    CHECK(strstr(probe_hen_why(ConsoleKaihen_Old), "1.0.0"));
+    CHECK(strstr(probe_hen_why(ConsoleKaihen_Restart), "restart"));
+
     // A long kaiHEN line is shown from where the two part.
     CHECK(probe_report_parse(&a, one, n1) == ProbeFile_Ok);
     b = a;

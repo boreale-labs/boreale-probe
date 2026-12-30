@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/console_info.h"
 #include "probe_apps.h"
 
 #ifdef __cplusplus
@@ -58,6 +59,10 @@ typedef struct {
     ProbeRead    reads[ProbeFact_Count];
     ProbeWritten written[ProbeWrite_Count];
 } ProbePlugin;
+
+// Why the probe's plugins, built for kaiHEN 1.0.0, are not started under this
+// kaiHEN; NULL when they may be (unknown included: the start says for itself).
+const char *probe_hen_why(ConsoleKaihen support);
 
 // The key of a reading in the file: "parental", "timer", "play-log", "apps".
 const char *probe_plugin_read_key(ProbeFactId id);

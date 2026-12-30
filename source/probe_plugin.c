@@ -214,3 +214,10 @@ unsigned probe_plugin_arm_writes(const char *text, size_t len)
     }
     return mask;
 }
+
+const char *probe_hen_why(ConsoleKaihen support)
+{
+    if (support == ConsoleKaihen_Old) return "held: update to kaiHEN " CONSOLE_KAIHEN_MIN;
+    if (support == ConsoleKaihen_Restart) return "held: restart the console";
+    return NULL;
+}

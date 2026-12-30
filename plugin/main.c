@@ -192,8 +192,8 @@ static void resources(void)
          (unsigned long long)priorities, (unsigned long long)total, (unsigned long long)used);
 }
 
-// Which game pm:dmnt says runs: kaiHEN's own answer to plugins is not in the
-// released devkit (libkaihen 20261201.1).
+// Which game pm:dmnt says runs. kaiHEN's own answer (pluginRunningApplication)
+// only reaches a plugin that publishes a service, which this one does not.
 static void running_application(void)
 {
     if (!step("info:running-app")) return;
@@ -384,8 +384,9 @@ static void run(unsigned asked)
     line("end=1");
 }
 
-int main(void)
+static int plugin_main(void *ctx)
 {
+    (void)ctx;
     // No service: nothing to ask it, and it leaves as soon as the run is over.
     Handle ready = INVALID_HANDLE;
     if (R_FAILED(pluginRuntimeInitialize(&ready))) return 0;
@@ -408,4 +409,10 @@ int main(void)
 
     pluginRuntimeExit();
     return 0;
+}
+
+// kaiHEN 1.0.0 gives a plugin's main thread 8 KiB: the run has a stack of its own.
+int main(void)
+{
+    return pluginRunWithStack(plugin_main, NULL, 0);
 }

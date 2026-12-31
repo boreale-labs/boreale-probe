@@ -19,7 +19,9 @@ KIT      ?= ../library/boreale-kit/source
 probe_write_SRC := ../source/probe_write.c ../source/probe_rescue.c $(PG)/core/pure.c probe_write/test.c
 probe_write_INC := -I$(PG) -I$(PG)/core -I$(KIT) -I$(KIT)/core -ffunction-sections -Wl,--gc-sections
 probe_INC := $(probe_write_INC)
-TESTS          := probe probe_link probe_update probe_write
+hbgate_SRC := ../hbgate/hbgate.c hbgate/test.c
+hbgate_INC := -I../hbgate
+TESTS          := probe probe_link probe_update probe_write hbgate
 
 .PHONY: test
 test: $(addprefix $(OUT)/,$(TESTS))

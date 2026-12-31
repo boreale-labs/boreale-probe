@@ -23,7 +23,7 @@ static const char *at(const char *path)
 // A file with an NRO's magic, `text` after it at `offset`.
 static void nro(const char *path, const char *text, long offset)
 {
-    FILE *f = fopen(path, "wb");
+    FILE *f = hbgate_create(path, 0);
     REQUIRE(f != NULL);
     fwrite("................NRO0....", 1, 24, f);
     fseek(f, offset, SEEK_SET);

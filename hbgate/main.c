@@ -26,7 +26,7 @@ __attribute__((used)) static const char s_mark[] = HBGATE_MARK;
 
 static void note(const char *fmt, ...)
 {
-    FILE *f = fopen(ROOT HBGATE_LOG, "ab");
+    FILE *f = hbgate_create(ROOT HBGATE_LOG, 1);
     if (!f) return;
     va_list ap;
     va_start(ap, fmt);

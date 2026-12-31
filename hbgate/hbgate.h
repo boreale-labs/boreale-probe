@@ -6,6 +6,7 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #pragma once
 
+#include <stdio.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -57,3 +58,7 @@ typedef enum {
 #define HBGATE_BOUNCE_MS 3000
 HbgatePass hbgate_session_check(const char *root, const uint64_t token[2], uint64_t tick_ms);
 bool hbgate_session_keep(const char *root, const uint64_t token[2], uint64_t tick_ms);
+
+// fopen for writing, without world-writable permissions.
+FILE *hbgate_create(const char *path, int append);
+

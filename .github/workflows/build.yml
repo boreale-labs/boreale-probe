@@ -134,6 +134,10 @@ jobs:
       - name: Build the homebrew menu gate
         if: matrix.platform == 'switch2'
         run: make hbgate
+      # One HOME icon for the homebrew menu, a console trial (hbicon/).
+      - name: Build the HOME icon trial
+        if: matrix.platform == 'switch2'
+        run: make hbicon
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boreale-probe-${{ env.LABEL }}-${{ matrix.platform }}
@@ -152,4 +156,10 @@ jobs:
         with:
           name: boreale-probe-${{ env.LABEL }}-hbgate
           path: out/hbgate
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.platform == 'switch2'
+        with:
+          name: boreale-probe-${{ env.LABEL }}-hbicon
+          path: out/hbicon
           if-no-files-found: error

@@ -72,6 +72,7 @@ make plugin PLATFORM=switch2  # out/plugin/, the kaiHEN plugin
 | `source/` | The homebrew: trials, screen, report |
 | `assets/` | The screen's landscape and display face |
 | `hbgate/` | A console trial: a PIN in front of the Switch 2's homebrew menu ([guide](docs/guide.md#a-pin-in-front-of-the-homebrew-menu-console-trial-switch-2)) |
+| `hbicon/` | A console trial: a Switch 2 HOME icon for the homebrew menu ([guide](docs/guide.md#a-home-icon-for-the-homebrew-menu-console-trial-switch-2)) |
 | `tests/` | Host tests of the parts that need no console |
 | `library/boreale-link` | Submodule: parental control calls, `key=value` files |
 | `library/boreale-kit` | Submodule: console facts and the journal |

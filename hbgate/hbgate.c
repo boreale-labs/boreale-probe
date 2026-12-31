@@ -2,10 +2,12 @@
 // Copyright (C) 2026 JigSawFr.  GPLv3-or-later (see LICENSE).
 #include "hbgate.h"
 
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define CHUNK 0x4000
 
@@ -32,6 +34,14 @@ static bool holds_mark(FILE *f)
         memmove(buf, buf + len - kept, kept);
     }
     return false;
+}
+
+FILE *hbgate_create(const char *path, int append) {
+    const int fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
+    if (fd < 0) return NULL;
+    FILE *f = fdopen(fd, append ? "ab" : "wb");
+    if (!f) close(fd);
+    return f;
 }
 
 HbgateFile hbgate_kind(const char *path)
@@ -71,7 +81,7 @@ static bool copy_checked(const char *from, const char *to)
     FILE *in = fopen(from, "rb");
     if (!in) return false;
     remove(tmp);
-    FILE *out = fopen(tmp, "wb");
+    FILE *out = hbgate_create(tmp, 0);
     bool ok = out != NULL;
     size_t n;
     while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) ok = fwrite(buf, 1, n, out) == n;
@@ -147,7 +157,7 @@ bool hbgate_session_keep(const char *root, const uint64_t token[2], uint64_t tic
     char path[512];
     make_dirs(root);
     join(path, sizeof(path), root, HBGATE_SESSION);
-    FILE *f = fopen(path, "wb");
+    FILE *f = hbgate_create(path, 0);
     if (!f) return false;
     const bool ok = fprintf(f, "%" PRIx64 " %" PRIx64 " %" PRIu64 "\n", token[0], token[1], tick_ms) > 0;
     return fclose(f) == 0 && ok;

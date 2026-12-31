@@ -100,6 +100,14 @@ $(HBGATE): $(BUILD)/hbgate.elf $(BUILD)/hbgate.nacp icon.jpg
 	mkdir -p out/hbgate
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/hbgate.nacp --icon=icon.jpg
 
+$(BUILD)/hbicon.elf: hbicon/main.c hbicon/pack.c hbicon/pack.h hbicon/icon.S icon.jpg | $(BUILD)
+	$(PREFIX)gcc $(CFLAGS) $(LDFLAGS) -Wa,-I,. hbicon/main.c hbicon/pack.c hbicon/icon.S $(LIBPATHS) -lnx -lm -o $@
+$(BUILD)/hbicon.nacp: Makefile | $(BUILD)
+	$(DEVKITPRO)/tools/bin/nacptool --create "Boreale HOME icon (trial)" "JigSawFr" "$(PROBE_VERSION)" $@
+$(HBICON): $(BUILD)/hbicon.elf $(BUILD)/hbicon.nacp icon.jpg
+	mkdir -p out/hbicon
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/hbicon.nacp --icon=icon.jpg
+
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@
 

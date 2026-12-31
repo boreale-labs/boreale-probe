@@ -46,6 +46,7 @@ jobs:
               - 'source/**'
               - 'tests/**'
               - 'hbgate/**'
+              - 'hbicon/**'
               - 'library/**'
               - '.gitmodules'
               - 'Makefile'

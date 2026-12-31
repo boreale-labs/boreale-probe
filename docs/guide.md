@@ -592,6 +592,30 @@ The setting, the date of the last check and the release it saw are in
 `probe.conf`'s `ui=off` (no screen) never checks. Until the first release is
 published, the check says so. None of this has been tried on a console yet.
 
+## A HOME icon for the homebrew menu (console trial, Switch 2)
+
+`boreale-hbicon.nro` builds one HOME Menu icon that opens the homebrew menu. It
+is not in the releases: take it from a pull request's `-hbicon` artifact.
+
+**Read this first.** Installing an unsigned title writes to the console's own
+title database. It can leave a console that no longer starts, and a console that
+goes online with one can be banned. Keep it offline.
+
+You need, already on your console: kaiHEN, and SeedSwap with one Switch 2 game
+added as a host (the icon borrows the signed part of its `main.npdm`, and
+SeedSwap installs its own signature patch when it needs it). The probe ships
+and downloads none of these.
+
+1. Start the app from the homebrew menu and press **A**. It writes
+   `/switch/seedswap/nsp/boreale-hbicon.nsp` and changes nothing else.
+2. In SeedSwap: **HOME**, **Add a game to HOME**, pick that file, install to
+   **System Memory**.
+3. Open the icon "Homebrew (essai)": the homebrew menu should open.
+4. To remove it: SeedSwap, **HOME**, the title, **Remove from home**.
+
+After a restart of the console, start kaiHEN and open SeedSwap once before the
+icon. What the app did is in `/config/boreale/hbicon.log`.
+
 ## The log and the report
 
 `sdmc:/config/boreale/probe/probe-<switch1|switch2>.report.txt` is the short

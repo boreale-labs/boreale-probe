@@ -21,7 +21,9 @@ probe_write_INC := -I$(PG) -I$(PG)/core -I$(KIT) -I$(KIT)/core -ffunction-sectio
 probe_INC := $(probe_write_INC)
 hbgate_SRC := ../hbgate/hbgate.c hbgate/test.c
 hbgate_INC := -I../hbgate
-TESTS          := probe probe_link probe_update probe_write hbgate
+hbicon_SRC := ../hbicon/pack.c hbicon/test.c
+hbicon_INC := -I../hbicon
+TESTS          := probe probe_link probe_update probe_write hbgate hbicon
 
 .PHONY: test
 test: $(addprefix $(OUT)/,$(TESTS))

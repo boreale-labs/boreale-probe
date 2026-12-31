@@ -544,6 +544,30 @@ workbench#1048: from the album (applet mode) and from a game that loads NROs
 Nothing was run on a console when these trials were written (boreale-link, lot
 OQ4 of workbench#1190; the probe lived there then): the build is checked by CI, the behaviour is not.
 
+## A PIN in front of the homebrew menu (console trial, Switch 2)
+
+`boreale-hbgate.nro` is a trial apart from the probe (CI artifact `-hbgate`,
+in no release). kaiHEN's loader starts `/hbmenu.nro` when a game is started
+with R held; the trial takes that place, asks for the console's parental
+controls PIN, then starts the real menu, kept in `/config/boreale/hbgate/`.
+It moves files of the SD card only and changes no setting of the console.
+
+1. Copy `boreale-hbgate.nro` to `/switch/` and start it from the homebrew menu.
+2. **A**: the system's PIN screen opens twice. Type your PIN, then leave with
+   B. Nothing installs until both have worked.
+3. **Y** installs, **+** leaves. Close kaiHEN's menu and open it again with R.
+
+Opening the menu then asks for the PIN, once per start of the menu: coming back
+from a homebrew does not ask again. B goes back to the HOME Menu. The gate
+opens the menu when the console has no PIN or the screen cannot be shown.
+
+**Way back**: **X** in the same app. If the menu no longer starts, copy
+`/config/boreale/hbgate/hbmenu.nro` over `/hbmenu.nro` on a computer. A kaiHEN
+update writes its own `/hbmenu.nro`: the PIN is gone until **Y** again.
+
+It does not cover a homebrew that has its own HOME Menu tile, nor someone who
+edits the SD card on a computer. Send back `/config/boreale/hbgate/hbgate.log`.
+
 ## Updates
 
 The probe works offline. It goes to the Internet only when you ask it to (an

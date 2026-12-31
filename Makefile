@@ -70,7 +70,7 @@ CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(AR
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
 LIBS    := -lcurl -lzstd -lz -l$(DKLIB) -lnx -lm
 
-.PHONY: all test clean plugin
+.PHONY: all test clean plugin hbgate
 all: $(NRO)
 
 # The kaiHEN plugin (plugin/Makefile), shipped apart from the .nro.
@@ -82,6 +82,23 @@ endif
 
 test:
 	$(MAKE) -C tests
+
+# A PIN in front of kaiHEN's homebrew menu, a console trial (hbgate/), apart
+# from the probe: out/hbgate/boreale-hbgate.nro, in no release.
+HBGATE := out/hbgate/boreale-hbgate.nro
+hbgate:
+ifneq ($(PLATFORM),switch2)
+	$(error "the homebrew menu gate is for PLATFORM=switch2 only")
+endif
+	$(MAKE) $(HBGATE)
+
+$(BUILD)/hbgate.elf: hbgate/main.c hbgate/hbgate.c hbgate/hbgate.h | $(BUILD)
+	$(PREFIX)gcc $(CFLAGS) $(LDFLAGS) hbgate/main.c hbgate/hbgate.c $(LIBPATHS) -lnx -lm -o $@
+$(BUILD)/hbgate.nacp: Makefile | $(BUILD)
+	$(DEVKITPRO)/tools/bin/nacptool --create "Boreale homebrew PIN (trial)" "JigSawFr" "$(PROBE_VERSION)" $@
+$(HBGATE): $(BUILD)/hbgate.elf $(BUILD)/hbgate.nacp icon.jpg
+	mkdir -p out/hbgate
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/hbgate.nacp --icon=icon.jpg
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(PREFIX)gcc -MMD -MP $(CFLAGS) -c $< -o $@

@@ -103,7 +103,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platforms) }}
     container:
-      image: ${{ matrix.platform == 'switch2' && 'ghcr.io/boreale-labs/ounce-devkit-drako3d@sha256:eca9d1c000ed4cf851531dafb0935bf0834f00162c933513ccdf7d6c75894d1b' || 'devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282' }}
+      image: ${{ matrix.platform == 'switch2' && 'ghcr.io/boreale-labs/ounce-devkit-drako3d@sha256:404169899eca214e8f85c8fabecf7868295ebe81677334760a4e3eb237dae619' || 'devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282' }}
     env:
       LABEL: ${{ needs.meta.outputs.label }}
       PROBE_VERSION: ${{ needs.meta.outputs.version }}

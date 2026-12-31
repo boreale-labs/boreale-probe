@@ -70,7 +70,7 @@ CFLAGS  := -g -Wall -Wextra -Werror -O2 -ffunction-sections -fdata-sections $(AR
 LDFLAGS := -specs=$(SDK)/switch.specs -g $(ARCH) -Wl,--gc-sections
 LIBS    := -lcurl -lzstd -lz -l$(DKLIB) -lnx -lm
 
-.PHONY: all test clean plugin hbgate
+.PHONY: all test clean plugin hbgate hbicon
 all: $(NRO)
 
 # The kaiHEN plugin (plugin/Makefile), shipped apart from the .nro.
@@ -99,6 +99,15 @@ $(BUILD)/hbgate.nacp: Makefile | $(BUILD)
 $(HBGATE): $(BUILD)/hbgate.elf $(BUILD)/hbgate.nacp icon.jpg
 	mkdir -p out/hbgate
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(BUILD)/hbgate.nacp --icon=icon.jpg
+
+# One HOME icon for the homebrew menu, a console trial (hbicon/):
+# out/hbicon/boreale-hbicon.nro, in no release.
+HBICON := out/hbicon/boreale-hbicon.nro
+hbicon:
+ifneq ($(PLATFORM),switch2)
+	$(error "the HOME icon trial is for PLATFORM=switch2 only")
+endif
+	$(MAKE) $(HBICON)
 
 $(BUILD)/hbicon.elf: hbicon/main.c hbicon/pack.c hbicon/pack.h hbicon/icon.S icon.jpg | $(BUILD)
 	$(PREFIX)gcc $(CFLAGS) $(LDFLAGS) -Wa,-I,. hbicon/main.c hbicon/pack.c hbicon/icon.S $(LIBPATHS) -lnx -lm -o $@

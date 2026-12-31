@@ -139,7 +139,9 @@ T38 and T39 are never asked of the plugin.
    ([below](#the-rescue-plugin-switch-2)). **Neither starts with kaiHEN**
    (`flags/manual.flag`): the probe starts them once the console is up. **It takes
    kaiHEN 1.0.0 or later** ([ouncebrew/kaihen](https://github.com/ouncebrew/kaihen/releases));
-   under an older one the probe does not start them and says so. kaiHEN 1.0.0
+   under an older one the probe does not start them and says so. They also
+   accept a newer kaiHEN that hands a plugin a third handle (plugin runtime 3).
+   kaiHEN 1.0.0
    starts every plugin that has no `manual.flag`, and moves a loose `.nso` of
    `kaihen/plugins/` into its folder: delete any `boreale-*.nso` left there.
 2. In the probe, tick **T24** (it asks first) and run it with T1 to T4 and T14.
